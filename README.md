@@ -1,6 +1,16 @@
 # Astra Router · Modelo 34
 
+**[Download for Windows x64 · Baixar para Windows x64 (ZIP, 146 MiB)](https://github.com/nilcineibz-coder/Astra-Router-34/releases/download/v34.0.0/Astra34-Windows-x64.zip)** · [Release & SHA-256](https://github.com/nilcineibz-coder/Astra-Router-34/releases/tag/v34.0.0) · [Quick start / Tutorial (EN, PT-BR)](https://youtu.be/6-rjNdESelo)
+
+Astra is an open-source PCB autorouter for EasyEDA Pro and the KiCad DSN/SES workflow. Try the two-layer PIC Programmer board included in the ZIP. Extract the whole archive, keep `_internal` beside `Astra34.exe` and open the executable. No separate Python or Rust installation is required.
+
+O Astra é um roteador de placas de código aberto para EasyEDA Pro e para o fluxo DSN/SES do KiCad. Experimente a placa de duas camadas que acompanha o ZIP. Extraia o pacote inteiro, mantenha a pasta `_internal` ao lado de `Astra34.exe` e abra o programa. O pacote já inclui o necessário para rodar sem instalar Python ou Rust.
+
+[Portable build · Versão portátil](PORTABLE.md) · CPU · SciPy · Unsigned executable / Executável sem assinatura digital
+
 **[Manual de operação em português](docs/manual-pt-BR.md)** · **[English operator’s manual](docs/manual-en.md)**
+
+[![Astra 34 with the PIC Programmer board before routing. Watch the tutorial.](docs/images/board.png)](https://youtu.be/6-rjNdESelo)
 
 ## Mission · Missão
 
