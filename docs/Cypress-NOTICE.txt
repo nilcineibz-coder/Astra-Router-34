@@ -1,0 +1,6 @@
+weaveengine/cypress_distance.py is adapted from dreamplace/DistanceConstraints.py
+in cypress-regras-distancia.zip, based on Cypress revision
+743b07c4e33dc52a00584d55d2e67f38f70957f5. Licensed under Apache-2.0.
+WeaveEngine modification: PyTorch is imported inside penalty() so the
+endpoint resolver and distance audit can run without the tensor runtime.
+See Cypress-LICENSE.txt.

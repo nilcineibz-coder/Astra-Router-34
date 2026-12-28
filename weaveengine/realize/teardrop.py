@@ -1,0 +1,300 @@
+"""Teardrops where a trace meets a pad or via (post-processing, M8)."""
+import math
+
+import shapely
+from shapely.geometry import LineString, Point, Polygon
+
+from weaveengine.board import Board
+
+LENGTH = 1.0       # teardrop length beyond the pad edge, in pad half-widths
+WIDTH = 0.9        # teardrop width at the pad, as a fraction of the pad's width
+MAX_LENGTH = 1.0   # mm: a big pad does not get a teardrop that reaches across the board
+MAX_WIDTH = 2.0    # mm
+BREATHING = 1.5    # a teardrop keeps this many clearances from foreign copper, or is left out
+
+
+def _point_at(line: list[tuple[float, float]], dist: float):
+    """Point at arc length ``dist`` from the start of the polyline, or None if it is shorter."""
+    for (ax, ay), (bx, by) in zip(line, line[1:]):
+        seg = math.hypot(bx - ax, by - ay)
+        if dist <= seg:
+            f = dist / seg if seg else 0.0
+            return (ax + f * (bx - ax), ay + f * (by - ay))
+        dist -= seg
+    return None
+
+
+def _tangent(t, tip, r: float, towards):
+    """Point where the tangent from ``t`` touches the circle (tip, r), on the side of ``towards``."""
+    dx, dy = tip[0] - t[0], tip[1] - t[1]
+    d = math.hypot(dx, dy)
+    if d <= r:
+        return towards
+    a = math.asin(r / d)
+    best = None
+    for sign in (1.0, -1.0):
+        ca, sa = math.cos(sign * a), math.sin(sign * a)
+        length = math.sqrt(d * d - r * r)
+        q = (t[0] + (dx * ca - dy * sa) / d * length, t[1] + (dx * sa + dy * ca) / d * length)
+        if best is None or math.dist(q, towards) < math.dist(best, towards):
+            best = q
+    return best
+
+
+def tip_of(poly, half_width: float = 0.0):
+    """Centre of the track where the teardrop starts (stored as the outline's sixth entry)."""
+    return poly[5]
+
+
+def _round(centre, radius: float, p, half_width: float, max_width: float = MAX_WIDTH):
+    """Teardrop from the track point ``p`` to the tangent points on a circular pad."""
+    cx, cy = centre
+    ux, uy = p[0] - cx, p[1] - cy
+    dist = math.hypot(ux, uy)
+    r = min(WIDTH * radius, max_width / 2.0)
+    if dist <= r or half_width >= r:
+        return None
+    ux, uy = ux / dist, uy / dist
+    nx, ny = -uy, ux
+    cos_a = r / dist
+    sin_a = math.sqrt(1.0 - cos_a * cos_a)
+    t1 = (cx + r * (cos_a * ux + sin_a * nx), cy + r * (cos_a * uy + sin_a * ny))
+    t2 = (cx + r * (cos_a * ux - sin_a * nx), cy + r * (cos_a * uy - sin_a * ny))
+    # The sides are tangent to the track's round end at p, so that traces of
+    # the track's width fanned out from p stay inside the teardrop.
+    return [centre, t1, _tangent(t1, p, half_width, (p[0] + half_width * nx, p[1] + half_width * ny)),
+            _tangent(t2, p, half_width, (p[0] - half_width * nx, p[1] - half_width * ny)), t2, tuple(p)]
+
+
+def _polygonal(centre, outline: list[tuple[float, float]], p, half_width: float, max_width: float = MAX_WIDTH,
+               shrink: float = WIDTH):
+    """Teardrop from the track point ``p`` to the two corners of a (convex) pad
+    that bound it as seen from ``p``. The pad is shrunk to WIDTH first so the
+    teardrop stays inside the pad's own footprint at the pad end."""
+    cx, cy = centre
+    ux, uy = cx - p[0], cy - p[1]
+    dist = math.hypot(ux, uy)
+    if dist < 1e-9:
+        return None
+    best_l = best_r = None
+    for x, y in outline:
+        x, y = cx + shrink * (x - cx), cy + shrink * (y - cy)
+        ang = math.atan2(ux * (y - p[1]) - uy * (x - p[0]), ux * (x - p[0]) + uy * (y - p[1]))
+        if best_l is None or ang > best_l[0]:
+            best_l = (ang, (x, y))
+        if best_r is None or ang < best_r[0]:
+            best_r = (ang, (x, y))
+    if best_l[0] <= 0 or best_r[0] >= 0:
+        return None  # the track point is inside the pad
+    # Seen from p towards the pad, positive angles are on the left: that is -n for n = rot90(p - c).
+    nx, ny = uy / dist, -ux / dist
+    left, right = (p[0] - half_width * nx, p[1] - half_width * ny), (p[0] + half_width * nx, p[1] + half_width * ny)
+    width = math.dist(best_l[1], best_r[1])
+    if width <= 2 * half_width:
+        return None
+    if width > max_width + 1e-9 and shrink > 1e-3:
+        # Too wide for a large pad: attach to a smaller copy of the pad instead.
+        return _polygonal(centre, outline, p, half_width, max_width, shrink * max_width / width * 0.999)
+    return [centre, best_l[1], _tangent(best_l[1], p, half_width, left), _tangent(best_r[1], p, half_width, right), best_r[1], tuple(p)]
+
+
+def _written(polys: list, width: float):
+    """The copper of teardrops as the session file draws them: each outline and
+    the fan of traces that fills it (``ses.teardrop_tracks``), whose round ends
+    can reach past the outline where the trace bends as the teardrop begins."""
+    from weaveengine.io.ses import teardrop_tracks
+    parts = [Polygon(poly[:5]) for poly in polys]
+    bad = next((part for part in parts if not part.is_valid), None)
+    if bad is not None:  # (an outline that crosses itself: refused as it was, ``fits``)
+        return bad
+    parts += [LineString([a, b]).buffer(w / 2.0, quad_segs=4) for poly in polys for w, a, b in teardrop_tracks(poly, width)]
+    return shapely.union_all(parts)
+
+
+def teardrops(board: Board, polylines: dict[int, list[tuple[float, float]]], wire_net: dict[int, int],
+              wire_pads: dict[int, tuple[int, int]], layer: int = 0, max_length: float = MAX_LENGTH,
+              max_width: float = MAX_WIDTH, breathing: float = BREATHING, *, electrical=None, audit=None, check=None) -> dict[int, list[list[tuple[float, float]]]]:
+    """wire id -> teardrops, each [pad centre, pad point, track left, track right, pad point, tip]:
+    the first five are the outline, the sixth is the centre of the track where the teardrop starts.
+
+    Between two pads too close for a teardrop each, the two are made together:
+    each takes half of the trace, and they meet in one line across it, their
+    "track left" and "track right", so that the pair is an hourglass with no
+    notch at its waist.
+
+    Round pads get tangent lines to the pad circle; other convex pads get lines
+    to the two pad corners that bound the pad as seen from the trace. Pads that
+    are not convex get none.
+
+    Teardrops are added after routing, so they never take space a trace could
+    have used. Each is limited to ``max_length`` beyond the pad and
+    ``max_width`` across, and what it adds to the pad keeps ``breathing``
+    clearances from foreign copper and traces if it can. Where things are
+    cramped it is shortened; then it keeps the plain clearance, like a trace;
+    then it is made narrower; and only then left out. It always keeps the full
+    clearance from the board edge.
+    """
+    roomy = board.rules.clearance * max(1.0, breathing)
+    rules = board.rules
+    pads = {p.pad_id: p for p in board.pads_on(layer)}
+    # (with what each asks beyond the rule's clearance: ``Rules.apart``)
+    copper = [(p.shape, p.net_id, rules.apart(p.clearance) - rules.clearance) for p in pads.values()]
+    copper += [(o.shape, o.net_id, rules.apart(o.clearance) - rules.clearance) for o in board.obstacles_on(layer)]
+    if electrical is not None:
+        clearance, edge = electrical
+        copper = [(Point(p.centre).buffer(p.radius, quad_segs=32) if p.radius else p.shape,
+                   p.net_id, max(0.0, (rules.via_clearance if p.is_via else p.clearance) - clearance))
+                  for p in pads.values()]
+        copper += [(o.shape, o.net_id, max(0.0, o.clearance - clearance)) for o in board.obstacles_on(layer)]
+    else:
+        clearance, edge = rules.clearance, rules.outline_inset - rules.base_width / 2.0
+    beyond = max((c[2] for c in copper), default=0.0)
+    ids = list(polylines)
+    lines = [LineString(polylines[w]) for w in ids]
+    tree_c = shapely.STRtree([c[0] for c in copper]) if copper else None
+    tree_w = shapely.STRtree(lines) if lines else None
+    widest_trace = max((rules.drawn(net) for net in wire_net.values()), default=rules.trace_width)
+    prior = []
+    out: dict[int, list] = {}
+    for w, line in polylines.items():
+        if check is not None and not check():
+            return out
+        # A fanout stub has no routed terminal pair, but its copper still
+        # participates in the clearance test for neighboring teardrops.
+        if w not in wire_pads:
+            continue
+        net = wire_net[w]
+        if net in rules.net_drawn:  # routed with part of its margin given up: none to spare for a teardrop
+            continue
+        half = rules.width(net) / 2.0
+        # Each end: its pad, the trace seen from it, how far along the trace the pad reaches, the pad's size.
+        ends = []
+        for pad_id, pts in zip(wire_pads[w], (line, line[::-1])):
+            pad = pads.get(pad_id)
+            if pad is None:
+                ends.append((None, pts, 0.0, 0.0))
+            elif pad.radius is not None:
+                ends.append((pad, pts, pad.radius, pad.radius))
+            elif pad.shape.convex_hull.area > pad.shape.area * 1.01:
+                # Not convex (a custom pad, say an L joining a pin to a jumper): the
+                # lines to its bounding corners can run over what is not the pad.
+                ends.append((None, pts, 0.0, 0.0))
+            else:
+                # Where the trace leaves the pad, and half the pad's smaller dimension (its inscribed radius).
+                leave = LineString(pts).intersection(pad.shape.exterior)
+                reach = 0.0 if leave.is_empty else max(Point(pad.centre).distance(g) for g in getattr(leave, "geoms", [leave]))
+                ends.append((pad if not leave.is_empty else None, pts, reach, pad.shape.exterior.distance(Point(pad.centre))))
+        def shaped(pad, p, widest):
+            """The teardrop of ``pad`` with its point at p, or None."""
+            if pad.radius is not None:
+                return _round(pad.centre, pad.radius, p, half, widest)
+            return _polygonal(pad.centre, list(pad.shape.exterior.coords)[:-1], p, half, widest)
+
+        def fits(shape, own, room: float) -> bool:
+            """Whether the copper ``shape`` adds to the pads ``own`` is on the
+            board and keeps ``room`` from foreign copper and traces. What has
+            to keep its distance is what is added: the part over a pad is the
+            pad's, which stands where it stands. (Tested whole, a via at the
+            least clearance from a neighbour lost every teardrop on that side.)"""
+            if not shape.is_valid or not board.outline.contains(shape) or shape.distance(board.outline.boundary) < edge - 1e-6:
+                return False
+            added = shape
+            for pad in own:
+                added = added.difference(pad.shape)
+            if added.is_empty:
+                return False
+            if electrical is not None:
+                # SES measures every exported stroke, including the part over
+                # its own pad, against the entire foreign pad or fixed copper.
+                added = shape
+            if tree_c is not None and any(copper[c][1] != net and added.distance(copper[c][0]) < room + copper[c][2] - 1e-6
+                                          for c in tree_c.query(added, predicate="dwithin", distance=room + beyond - 1e-6).tolist()):
+                return False
+            max_width_near = widest_trace if electrical is not None else max(rules.net_width.values(), default=rules.trace_width)
+            for j in tree_w.query(added, predicate="dwithin", distance=room + max_width_near).tolist():
+                other = wire_net[ids[j]]
+                width = rules.drawn(other) if electrical is not None else rules.width(other)
+                if other != net and added.distance(lines[j]) < room + width / 2.0 - 1e-6:
+                    return False
+            if electrical is not None:
+                x0, y0, x1, y1 = added.bounds
+                for other, bounds, shape in prior:
+                    a, b, c, d = bounds
+                    if other != net and x0 - room < c and a < x1 + room and y0 - room < d and b < y1 + room:
+                        if added.distance(shape) < room - 1e-6:
+                            return False
+            return True
+
+        def record(pad, poly=None, reduced=False):
+            status = "omitted"
+            index = None
+            if poly is not None:
+                index = len(out.setdefault(w, []))
+                out[w].append(poly)
+                status = "reduced" if reduced else "full"
+                if electrical is not None:
+                    shape = _written([poly], rules.drawn(net))
+                    prior.append((net, shape.bounds, shape))
+            if audit is not None:
+                audit.append(dict(status=status, wire=w, part=index, pad=pad.name or str(pad.pad_id),
+                                  net=board.net_names.get(net, str(net)), layer=board.layers[layer], at=pad.centre))
+
+        # Of the trace between its two pads each end's teardrop may take half: on a
+        # trace shorter than two teardrops they would otherwise reach past each
+        # other, each with its point inside the other's pad.
+        share = (sum(math.dist(p, q) for p, q in zip(line, line[1:])) - ends[0][2] - ends[1][2]) / 2.0
+        (pad_a, pts, reach_a, size_a), (pad_b, _, _, size_b) = ends
+        if pad_a is not None and pad_b is not None and share > 0.0 and min(LENGTH * size_a, max_length) + min(LENGTH * size_b, max_length) > 2.0 * share:
+            # No room for two teardrops: each takes half of the trace, and they
+            # are made together, so that they meet in one line across the
+            # trace, as wide as the trace. (Each made by itself ends in sides
+            # tangent to the trace's round end, and two such ends cross and
+            # leave a notch either side.)
+            mid = _point_at(pts, reach_a + share)
+            for step, (widest, room) in enumerate(((max_width, roomy), (max_width, clearance),
+                                                   (min(max_width, 2.0 * min(size_a, size_b)) / 2.0, clearance))):
+                one, two = (shaped(pad_a, mid, widest), shaped(pad_b, mid, widest)) if mid is not None else (None, None)
+                if one is None or two is None:
+                    continue
+                dx, dy = pad_b.centre[0] - pad_a.centre[0], pad_b.centre[1] - pad_a.centre[1]
+                n = math.hypot(dx, dy) or 1.0
+                left, right = (mid[0] - half * dy / n, mid[1] + half * dx / n), (mid[0] + half * dy / n, mid[1] - half * dx / n)
+                halves = []
+                for poly in (one, two):  # which of its two points on the pad is on which side of the trace
+                    a, b = poly[1], poly[4]
+                    if dx * (a[1] - mid[1]) - dy * (a[0] - mid[0]) < dx * (b[1] - mid[1]) - dy * (b[0] - mid[0]):
+                        a, b = b, a
+                    halves.append([poly[0], a, left, right, b, tuple(mid)])
+                if fits(_written(halves, rules.drawn(net)), (pad_a, pad_b), room):
+                    record(pad_a, halves[0], reduced=step == 2)
+                    record(pad_b, halves[1], reduced=step == 2)
+                    break
+            if w in out:
+                continue
+        for pad, pts, reach, size in ends:
+            if pad is None:
+                continue
+            if share <= half:
+                if audit is not None:
+                    record(pad)
+                continue
+            if electrical is None:
+                sizes = ((LENGTH, max_width, roomy), (LENGTH / 2.0, max_width, roomy),
+                         (LENGTH / 2.0, max_width, clearance), (LENGTH / 2.0, min(max_width, 2.0 * size) / 2.0, clearance))
+            else:
+                sizes = ((LENGTH, max_width, roomy), (LENGTH, max_width, clearance),
+                         (LENGTH * .75, max_width * .85, clearance), (LENGTH * .5, max_width * .65, clearance),
+                         (LENGTH / 3, max_width * .45, clearance))
+            initial = None
+            for step, (length, widest, room) in enumerate(sizes):
+                p = _point_at(pts, reach + min(length * size, max_length, share))
+                poly = shaped(pad, p, widest) if p is not None else None
+                if step == 0:
+                    initial = poly
+                if poly is not None and fits(_written([poly], rules.drawn(net)), (pad,), room):
+                    record(pad, poly, reduced=poly != initial)
+                    break
+            else:
+                if audit is not None:
+                    record(pad)
+    return out

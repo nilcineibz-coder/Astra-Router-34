@@ -1,0 +1,52 @@
+# Instalações locais e artefatos de compilação
+.venv/
+.deps*/
+.numba*/
+deps_mcp*/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.pyd*
+*.dll
+*.so
+*.dylib
+*.exe
+*.lnk
+*.egg-info/
+target/
+build/
+build34/
+dist/
+.coverage
+*.log
+
+# Projetos do operador, catálogos privados e resultados
+.env
+.env.*
+*.dpapi
+*.pem
+*.key
+*.eprj
+*.eprj2
+*.epro2
+*.weaveengine.json
+*.ses
+*.dsn
+*.kicad_pcb
+*.kicad_pro
+!boards/*/*.dsn
+!boards/*/*.kicad_pcb
+!boards/*/*.kicad_pro
+!examples/demo.dsn
+WeaveEngine_execucoes/
+/R201/
+/Ensaios/
+/_migracao/
+/_medicoes/
+/Clientes MCP/
+/Placas MCP/
+/Resultados MCP/
+/claude-astra*.json
+!/claude-astra34.example.json
+/.vscode/
+/.idea/

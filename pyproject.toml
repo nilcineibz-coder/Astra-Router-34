@@ -1,0 +1,27 @@
+[project]
+name = "weaveengine"
+version = "1.0.2"
+description = "WeaveEngine: a topological PCB autorouter"
+license = {text = "GPL-3.0-or-later"}
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "shapely>=2", "triangle"]
+
+[project.optional-dependencies]
+fast = ["numba"]
+app = ["PySide6", "numba", "cryptography>=46"]
+dev = ["pytest", "numba", "PySide6", "pyinstaller"]
+gpu = ["cupy-cuda12x[ctk]>=14,<15"]
+
+[project.scripts]
+weaveengine = "weaveengine.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["weaveengine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

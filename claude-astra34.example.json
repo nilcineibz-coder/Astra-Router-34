@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "astra34": {
+      "type": "http",
+      "url": "http://127.0.0.1:18734/mcp",
+      "headers": {"Authorization": "Bearer ${ASTRA_MCP_TOKEN}"}
+    }
+  }
+}

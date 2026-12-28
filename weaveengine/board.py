@@ -1,0 +1,249 @@
+"""Internal board model (design section 4). Units are float64 millimetres."""
+import math
+from dataclasses import dataclass, field
+
+from shapely import affinity
+from shapely.geometry import Point, Polygon, box
+
+from weaveengine.layer_policy import LayerConstraint
+
+EPS = 1e-6
+
+# Numerical noise in mm, never a manufacturing allowance. Native EasyEDA
+# checks the copper that will actually be written, after quantization.
+NATIVE_COPPER_EPS = 1e-9
+
+
+def drawn_width(board, net, wire, stats):
+    neck = stats.get("local_necks", {}).get(wire)
+    return (neck["width_mm"] if neck is not None else
+            stats.get("humanization_widths", {}).get(wire, board.rules.drawn(net)))
+
+
+@dataclass
+class Rules:
+    """Design rules. ``trace_width`` is the default class; ``net_width`` holds
+    the widths of nets in other classes. One clearance ``s`` applies to all
+    classes (the largest in the design, so it is conservative).
+
+    The values here are the built-in defaults (design section 4): what a DSN
+    that does not give a rule is routed with."""
+    trace_width: float = 0.2
+    clearance: float = 0.2
+    edge_clearance: float | None = None  # defaults to ``clearance``
+    net_width: dict[int, float] = field(default_factory=dict)
+    via_diameter: float = 0.6
+    via_drill: float = 0.3
+    via_clearance: float = 0.0           # what a via asks of foreign copper beyond ``clearance`` (0: nothing; see ``apart``)
+    margin: float = 0.0                  # safety margin, already in ``clearance``; added to every clearance an item asks for itself
+    min_width: float = 0.0               # narrowest trace the board's rules allow (0: not known); see ``router.reach``
+    net_drawn: dict[int, float] = field(default_factory=dict)  # width written for a net routed narrower than drawn (``router.reach``)
+    electrical_clearance: float = 0.0  # explicit non-default classes / board minimums
+    electrical_min_width: float = 0.0
+    electrical_edge: float = 0.0
+    electrical_via_drill: float = 0.0
+    electrical_via_diameter: float = 0.0
+    electrical_via_annulus: float = 0.0
+    electrical_hole_clearance: float = 0.0
+    via_hole_spacing: float = 0.0  # minimum gap between drill edges
+    protect_class_widths: bool = False
+    escape_widths: dict[int, float] = field(default_factory=dict)
+
+    @property
+    def via_drill_pitch(self) -> float:
+        return self.via_drill + self.via_hole_spacing if self.via_hole_spacing > 0 else 0.0
+
+    @property
+    def via_site_spacing(self) -> float:
+        return max(self.via_diameter + self.clearance + 0.02, self.via_drill_pitch)
+
+    def width(self, net_id: int) -> float:
+        return self.net_width.get(net_id, self.trace_width)
+
+    def drawn(self, net_id: int) -> float:
+        """The width a net's traces are written with: its ``width``, unless it
+        was routed with some of its margin given up (``router.reach``)."""
+        return self.net_drawn.get(net_id, self.width(net_id))
+
+    @property
+    def base_width(self) -> float:
+        """Narrowest trace. The planar map is inflated for this width; wider
+        traces carry their extra width with them (see ``extra``)."""
+        return min([self.trace_width, *self.net_width.values()])
+
+    def extra(self, net_id: int) -> float:
+        """Half of the width a net's trace has beyond the base width."""
+        return (self.width(net_id) - self.base_width) / 2.0
+
+    @property
+    def pitch(self) -> float:
+        return self.base_width + self.clearance
+
+    def apart(self, own: float) -> float:
+        """The clearance foreign copper keeps from an item that asks ``own`` of
+        it (a local clearance of its part, or what the hole clearance needs where
+        its copper ring is narrow), or only the rule's if that is more or ``own``
+        is 0. KiCad checks the larger of the two."""
+        return max(self.clearance, own + self.margin) if own > 0 else self.clearance
+
+    @property
+    def inflation(self) -> float:
+        """Centreline keep-off distance from foreign copper for a base-width trace: s + t/2."""
+        return self.clearance + self.base_width / 2.0
+
+    @property
+    def outline_inset(self) -> float:
+        ec = self.clearance if self.edge_clearance is None else self.edge_clearance
+        return ec + self.base_width / 2.0
+
+
+@dataclass
+class Pad:
+    pad_id: int
+    net_id: int  # -1 = not connected
+    shape: Polygon
+    name: str = ""
+    layers: frozenset | None = None  # layer indices; None = every layer (through-hole)
+    radius: float | None = None      # set for circular pads (teardrops)
+    is_via: bool = False
+    clearance: float = 0.0           # what it asks of foreign copper beyond the rule (``Rules.apart``)
+    fanout: bool = False             # a via put beside a pad to join it to its net's plane (``plan.fanout``)
+    anchor: tuple[float, float] | None = None  # where traces join it, if not its centroid (which a bent custom pad's is not on)
+    mask_layers: frozenset = frozenset()  # verified mask apertures on outer copper layers
+    mask_expansion: float = 0.0
+    drill: float | None = None       # explicit local via drill, otherwise Rules.via_drill
+
+    @property
+    def centre(self) -> tuple[float, float]:
+        if self.anchor is not None:
+            return self.anchor
+        c = self.shape.centroid
+        return (c.x, c.y)
+
+    def on(self, layer: int) -> bool:
+        return self.layers is None or layer in self.layers
+
+    @classmethod
+    def circle(cls, pad_id: int, x: float, y: float, radius: float, net_id: int = -1, name: str = "",
+               layers: frozenset | None = None, is_via: bool = False) -> "Pad":
+        return cls(pad_id, net_id, circle_polygon(x, y, radius), name, layers, radius, is_via)
+
+    @classmethod
+    def rect(cls, pad_id: int, x: float, y: float, w: float, h: float, net_id: int = -1,
+             rotation: float = 0.0, name: str = "", layers: frozenset | None = None) -> "Pad":
+        shape = box(x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
+        if rotation:
+            shape = affinity.rotate(shape, rotation, origin=(x, y))
+        return cls(pad_id, net_id, shape, name, layers)
+
+
+def circle_polygon(x: float, y: float, radius: float) -> Polygon:
+    """16-gon circumscribing the true circle, so polygon clearance is conservative."""
+    return Point(x, y).buffer(radius / math.cos(math.pi / 16.0), quad_segs=4)
+
+
+def width_violation(board, layer, geometry, width, radius=0.):
+    """Resolve all overlapping EasyEDA track limits on the occupied copper."""
+    regions = getattr(board, "width_regions", ())
+    if regions:
+        from weaveengine._core import region_width_ok
+        for at, shape, low, high, key in regions:
+            if at == layer and not region_width_ok(width, low, high) and geometry.distance(shape) <= radius:
+                return key, low, high
+    return None
+
+
+@dataclass
+class Obstacle:
+    """Keepout or fixed copper. ``net_id`` -1 means it belongs to no net."""
+    shape: Polygon
+    net_id: int = -1
+    layers: frozenset | None = None
+    clearance: float = 0.0           # what it asks of foreign copper beyond the rule (``Rules.apart``)
+    copper: bool = False             # copper of no net (text, a logo): kept at the clearance, not only out of
+    via: bool = False                # a fixed via: drilled, and a way to its net's plane (``plan.fanout``)
+
+    def on(self, layer: int) -> bool:
+        return self.layers is None or layer in self.layers
+
+
+@dataclass
+class Component:
+    """A placed part, for display and selection (the router itself only needs its pads)."""
+    reference: str
+    value: str = ""
+    footprint: str = ""
+    side: str = "front"
+    x: float = 0.0
+    y: float = 0.0
+    rotation: float = 0.0
+    outlines: list[list[tuple[float, float]]] = field(default_factory=list)  # polylines, board coordinates
+    pads: list[int] = field(default_factory=list)                              # pad ids
+
+    def bounds(self) -> tuple[float, float, float, float] | None:
+        pts = [p for line in self.outlines for p in line]
+        if not pts:
+            return None
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return (min(xs), min(ys), max(xs), max(ys))
+
+
+@dataclass
+class Board:
+    outline: Polygon
+    rules: Rules = field(default_factory=Rules)
+    pads: list[Pad] = field(default_factory=list)
+    obstacles: list[Obstacle] = field(default_factory=list)
+    net_names: dict[int, str] = field(default_factory=dict)
+    layers: list[str] = field(default_factory=lambda: ["F.Cu"])
+    unrouted: list[str] = field(default_factory=list)  # copper layers left out of the routing: no trace there, but every via goes
+                                                       # through them, so their copper, keepouts and pours are kept, with the
+                                                       # layer indices after the routed layers'
+    plane_nets: set[int] = field(default_factory=set)  # nets connected by a copper plane: not routed as traces
+    pours: list = field(default_factory=list)          # (net, layer index, outline) of each of those planes (``plan.fanout``)
+    margin: list = field(default_factory=list)         # drawings on KiCad's Margin layer: kept clear of by ``plan.fanout`` only
+    no_via: list = field(default_factory=list)         # areas no via may touch and traces may cross (a DSN's via_keepout)
+    components: list[Component] = field(default_factory=list)
+    mask_openings: list = field(default_factory=list)  # (geometry, layer index, pad name), from native CAD
+    layer_constraints: dict[int, LayerConstraint] = field(default_factory=dict)
+    native_fills: list = field(default_factory=list)  # (net_id, layer_index, cached geometry); not proof of continuity
+    native_fill_status: dict = field(default_factory=dict)  # provenance and verification of imported fills
+
+    native_easyeda: bool = False
+    allow_empty_layers: bool = False  # a native layer may be entirely reserved by imported copper
+    estimated_planes: bool = False  # EasyEDA outlines need a new fill after routing
+    pour_order: list[tuple[int, str]] = field(default_factory=list)  # priority and original ID, parallel to pours
+
+    def can_route(self, net: int, layer: int) -> bool:
+        if type(layer) is not int or not 0 <= layer < len(self.layers):
+            return False
+        rule = self.layer_constraints.get(layer)
+        return rule is None or rule.permits(net)
+
+    def layer_factor(self, net: int, layer: int) -> float:
+        rule = self.layer_constraints.get(layer)
+        return rule.preference_factor if rule is not None and net in rule.preferred_nets else 1.0
+
+    @classmethod
+    def rectangle(cls, width: float, height: float, rules: Rules | None = None, layers: list[str] | None = None) -> "Board":
+        return cls(outline=box(0.0, 0.0, width, height), rules=rules or Rules(), layers=layers or ["F.Cu"])
+
+    def add_keepout(self, vertices: list[tuple[float, float]], layers: frozenset | None = None) -> None:
+        self.obstacles.append(Obstacle(Polygon(vertices), layers=layers))
+
+    def pad(self, pad_id: int) -> Pad:
+        return {p.pad_id: p for p in self.pads}[pad_id]
+
+    def pads_on(self, layer: int) -> list[Pad]:
+        return [p for p in self.pads if p.on(layer)]
+
+    def obstacles_on(self, layer: int) -> list[Obstacle]:
+        return [o for o in self.obstacles if o.on(layer)]
+
+    def nets(self) -> dict[int, list[int]]:
+        """net id -> pad ids, for nets with at least two pads."""
+        nets: dict[int, list[int]] = {}
+        for p in self.pads:
+            if p.net_id >= 0:
+                nets.setdefault(p.net_id, []).append(p.pad_id)
+        return {n: pads for n, pads in nets.items() if len(pads) >= 2 and n not in self.plane_nets}
