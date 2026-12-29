@@ -1,20 +1,20 @@
 # Astra Router · Modelo 41
 
-**Código-fonte atualizado** · O [Modo completude](docs/manual-pt-BR.md#modo-completude) recupera uma ligação por vez durante a busca do EasyEDA. Escolha entre confirmação e entrada automática. Para usar o Modelo 41, [execute pelo código-fonte](#executar-pelo-código-fonte-no-windows).
+**[Baixar o Astra 41 para Windows x64 · Download Astra 41 for Windows x64 (ZIP)](https://github.com/nilcineibz-coder/Astra-Router-34/releases/download/v41.0.0/Astra41-Windows-x64.zip)** · [Notas da versão e SHA-256 · Release notes and SHA-256](https://github.com/nilcineibz-coder/Astra-Router-34/releases/tag/v41.0.0)
 
-**Latest source** · [Completion mode](docs/manual-en.md#completion-mode) targets one missing connection at a time. It can ask first or start automatically. [Build Model 41 from source](docs/manual-en.md#windows-setup). The portable download below is Model 34.
+O Astra é um roteador de placas de código aberto para EasyEDA Pro e para o fluxo DSN/SES do KiCad. Extraia todo o ZIP e abra `Astra41.exe` com a pasta `_internal` ao lado. O pacote inclui a placa de demonstração PIC Programmer e dispensa a instalação de Python ou Rust.
 
-## Versão portátil anterior · Previous portable release
+No roteamento por fases do EasyEDA Pro, o [Modo completude](docs/manual-pt-BR.md#modo-completude) tenta recuperar uma ligação por vez. Em **Metas e fases**, ajuste o tempo sem novas ligações validadas (padrão de **15 minutos**) e escolha se o Astra deve pedir confirmação ou iniciar a recuperação automaticamente.
 
-**[Astra 34 · Download for Windows x64 · Baixar para Windows x64 (ZIP, 146 MiB)](https://github.com/nilcineibz-coder/Astra-Router-34/releases/download/v34.0.0/Astra34-Windows-x64.zip)** · [Release & SHA-256](https://github.com/nilcineibz-coder/Astra-Router-34/releases/tag/v34.0.0) · [Quick start / Tutorial (EN, PT-BR)](https://youtu.be/6-rjNdESelo)
+Astra is an open-source PCB autorouter for EasyEDA Pro and the KiCad DSN/SES workflow. Extract the entire ZIP and open `Astra41.exe` with the `_internal` folder beside it. The package includes the PIC Programmer demo board and runs without a separate Python or Rust installation.
 
-Astra is an open-source PCB autorouter for EasyEDA Pro and the KiCad DSN/SES workflow. Try the two-layer PIC Programmer board included in the ZIP. Extract the whole archive, keep `_internal` beside `Astra34.exe` and open the executable. No separate Python or Rust installation is required.
-
-O Astra é um roteador de placas de código aberto para EasyEDA Pro e para o fluxo DSN/SES do KiCad. Experimente a placa de duas camadas que acompanha o ZIP. Extraia o pacote inteiro, mantenha a pasta `_internal` ao lado de `Astra34.exe` e abra o programa. O pacote já inclui o necessário para rodar sem instalar Python ou Rust.
+In phased routing for EasyEDA Pro, [Completion mode](docs/manual-en.md#completion-mode) targets one missing connection at a time. Under **Metas e fases**, set how long to wait without a new validated connection (default **15 minutes**) and choose whether Astra should ask first or start recovery automatically.
 
 [Portable build · Versão portátil](PORTABLE.md) · CPU · SciPy · Unsigned executable / Executável sem assinatura digital
 
 **[Manual de operação em português](docs/manual-pt-BR.md)** · **[English operator’s manual](docs/manual-en.md)**
+
+**Histórico · Archive** · [Astra 34 para Windows · Previous Windows release](https://github.com/nilcineibz-coder/Astra-Router-34/releases/tag/v34.0.0) · [Tutorial do Astra 34 · Astra 34 video tutorial (EN, PT-BR)](https://youtu.be/6-rjNdESelo)
 
 [![Astra 34 with the PIC Programmer board before routing. Watch the tutorial.](docs/images/board.png)](https://youtu.be/6-rjNdESelo)
 
