@@ -2,6 +2,9 @@
 use super::*;
 #[path = "pareto27.rs"]
 mod pareto27;
+#[path = "fences37.rs"]
+mod fences37;
+pub(super) use fences37::pass37;
 
 // Cross sections of a corridor. The walls come from fixed copper and current
 // holes. Sample on the routing mesh and between crossings. The midline is

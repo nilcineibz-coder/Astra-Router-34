@@ -2,6 +2,7 @@
 from collections import defaultdict
 from dataclasses import replace
 
+from weaveengine.plan import pressure
 from weaveengine.topo import effort
 from weaveengine.topo.runs import GatePath, path_from_steps
 
@@ -44,6 +45,7 @@ def restore(ctx, snapshot):
             _bind(c, bridges[w], ctx.options.demand)
         else:
             c.src, c.dst, c.air_len, c.layers, c.airwire, c.demand_gates = ctx._initial33[w]
+        pressure.invalidate_demand(ctx, c)
     ctx._bridges33 = bridges.copy()
 
 
@@ -100,6 +102,7 @@ def try_bridge(ctx, conn, path):
     if not ctx.commit(probe, proposal):
         return False
     _bind(conn, row, ctx.options.demand)
+    pressure.invalidate_demand(ctx, conn)
     conn.layer = probe.layer
     ctx._bridges33 = {**ctx._bridges33, conn.wire_id: row}
     metrics["bridge33_placed"] = metrics.get("bridge33_placed", 0) + 1

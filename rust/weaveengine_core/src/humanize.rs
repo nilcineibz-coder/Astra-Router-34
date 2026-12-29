@@ -1352,7 +1352,7 @@ fn adjust_via_corridors(
 }
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature=(traces, vias, fixed, input, enabled, arc, clearance, breathing, quantum, ready, preview, commit, progress=None, organize=false,reconstruct=false,seconds=None,roads=None,constrained=false,collective=false,collective_only=false,master=None,model25=0))]
+#[pyo3(signature=(traces, vias, fixed, input, enabled, arc, clearance, breathing, quantum, ready, preview, commit, progress=None, organize=false,reconstruct=false,seconds=None,roads=None,constrained=false,collective=false,collective_only=false,master=None,model25=0,faixas37=false,gestao38=false))]
 pub fn humanize(
     mut traces: Vec<TraceInput>,
     mut vias: Vec<Via>,
@@ -1376,9 +1376,14 @@ pub fn humanize(
     collective_only: bool,
     master: Option<&Bound<'_, PyAny>>,
     model25: u8,
+    faixas37: bool,
+    gestao38: bool,
 ) -> PyResult<(Metrics, Metrics, Vec<Phase>, Vec<CorridorChange>)> {
     let clock = Instant::now();
-    let budget = seconds.unwrap_or(f64::INFINITY);
+    // During supervised finishing, ready() owns the single optimization
+    // deadline. Disable the organizer's internal fractional timers as well.
+    let gestao38 = gestao38 && reconstruct && !collective_only;
+    let budget = if gestao38 { f64::INFINITY } else { seconds.unwrap_or(f64::INFINITY) };
     traces.retain(|t| t.6.len() >= 2);
     traces.sort_by_key(|t| t.0);
     let index: HashMap<_, _> = traces.iter().enumerate().map(|(i, t)| (t.0, i)).collect();
@@ -1788,6 +1793,13 @@ pub fn humanize(
             totals[phase].2 += start.elapsed().as_secs_f64();
         }
         if let Some((best, lines, holes)) = &mut best_layout {
+            if gestao38 && gains == 0 {
+                // No committed batch. Reuse the exact incumbent's score.
+                if let Some(p) = progress {
+                    p.call1(("rank", sweep, *best, *best, false))?;
+                }
+                break;
+            }
             let current = metrics(&traces, &vias);
             let score = if reconstruct {
                 energy::energy(&traces, &vias, &current, before.8, clearance)
@@ -1817,7 +1829,7 @@ pub fn humanize(
             *lines = traces.clone();
             *holes = vias.clone();
         }
-        if reconstruct
+        if !gestao38 && reconstruct
             && enabled[2]
             && roads.is_some_and(|x| x.2 > 0.)
             && clock.elapsed().as_secs_f64() >= 0.75 * budget
@@ -1827,20 +1839,23 @@ pub fn humanize(
         if gains == 0 || !ready.call0()?.is_truthy()? {
             break;
         }
-        let quality = metrics(&traces, &vias);
         if sweep == 1 {
             for (max_length, t) in length_ceiling.iter_mut().zip(&traces) {
                 *max_length = max_length.max(length(&t.6));
             }
         }
-        let key = refine::quality(&quality, quantum);
-        if key < best_quality {
-            best_quality = key;
-            stale = 0;
-        } else {
-            stale += 1;
-        }
-        if (!organize && stale >= 2) || (organize && sweep >= 12) {
+        if !organize {
+            let key = refine::quality(&metrics(&traces, &vias), quantum);
+            if key < best_quality {
+                best_quality = key;
+                stale = 0;
+            } else {
+                stale += 1;
+                if gestao38 || stale >= 2 {
+                    break;
+                }
+            }
+        } else if !gestao38 && sweep >= 12 {
             break;
         }
         active = Some(refine::neighbours(
@@ -1851,7 +1866,7 @@ pub fn humanize(
         ));
     }
     stage25(progress,model25,1,"estradas")?;
-    if !collective_only && reconstruct && enabled[2] {
+    if !collective_only && reconstruct && enabled[2] && (!gestao38 || ready.call0()?.is_truthy()?) {
         if let Some(settings) = roads.filter(|x| x.2 > 0.) {
             if let Some(p) = progress {
                 for (layer, (metrics, _)) in layer_metrics(&traces).into_iter().enumerate() {
@@ -1897,7 +1912,7 @@ pub fn humanize(
     if let Some(test)=master {
         if collective && reconstruct && ready.call0()?.is_truthy()? {
             if let Some(p)=progress {p.call1(("region",sweep,8,0))?;}
-            masters=Some(collective::master::run(&mut traces,&mut vias,enabled,clearance,ready,test,commit,progress,model25,&fixed,&gates,quantum)?);
+            masters=Some(collective::master::run(&mut traces,&mut vias,enabled,clearance,ready,test,commit,progress,model25,&fixed,&gates,quantum,faixas37)?);
         }
     }
     if reconstruct {

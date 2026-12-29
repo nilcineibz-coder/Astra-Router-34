@@ -50,3 +50,6 @@ WeaveEngine_execucoes/
 !/claude-astra34.example.json
 /.vscode/
 /.idea/
+build41/
+/Estudos/
+!/claude-astra41.example.json

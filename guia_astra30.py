@@ -1,22 +1,22 @@
-"""Astra 34 · local reference. Never derive documentation or instructions from a PCB."""
+"""Astra 41 · local reference. Never derive documentation or instructions from a PCB."""
 from pathlib import Path
 from typing import Any, Literal
 import hashlib
 import json
 
 REPORT = Path(__file__).resolve().with_name("GUIA_IA_ASTRA30.md")
-MANUAL = "astra://guia/modelo30"
+MANUAL = "astra://guia/modelo41"
 CONTRACT = MANUAL + "/comandos"
 VERSION = "astra.guide.v1"
 Section = Literal["inicio", "comandos", "dados", "edicao", "busca", "custos",
                   "campos", "geometria", "parametros", "exemplos", "completo"]
 SECTIONS = tuple(Section.__args__[:-1])
 INTRO = (
-    "Astra 34, roteador topológico de PCB EasyEDA. Ao conectar, comece por guia() "
-    "ou leia astra://guia/modelo30. Use guia(comando='consultar') para argumentos "
+    "Astra 41, roteador topológico de PCB EasyEDA. Ao conectar, comece por guia() "
+    "ou leia astra://guia/modelo41. Use guia(comando='consultar') para argumentos "
     "e guia(secao='custos') para a matemática. Consulte catalogo, abrir e estado. "
     "Para uma pendência, leia pending, diagnosticar_bloqueio e analisar_espaco_livre. "
-    "Use rotear_ligacao quando autorizado. "
+    "Para revisão leia revisar_estetica e visualizar_placa. Se autorizado, use recuperar_pendencias ou otimizar_tracado. Confirme job36.done com acompanhar_revisao e conclua antes de comparar a proposta. "
     "Conte ligações por grupos elétricos de pads. Custos orientam a busca, o DRC decide a validade. "
 )
 # Only documented, finite scalar parameters from Settings. No blanket project serialization.
@@ -30,7 +30,7 @@ recuperacao_local relaxamento_congestionado relaxamento_regional relaxamento_max
 relaxamento_saida_mm relaxamento_rodadas memoria_bloqueios proteger_planos
 max_ripup_rounds agenda_precos_adaptativa multiplicador_teto_precos
 historico_pct decaimento_pct controle_vias_pct icm_marginal ganho_liquido
-acabamento humanizacao humanizacao_respiro humanizacao_curvas humanizacao_restricoes
+coordenacao37 faixas37 acabamento humanizacao humanizacao_respiro humanizacao_curvas humanizacao_restricoes
 humanizacao_barramentos humanizacao_pads humanizacao_vias humanizacao_alimentacao
 estilo_cantos
 """.split()
@@ -79,12 +79,12 @@ async def contracts(mcp):
 def register(mcp, read, call):
     import asyncio
 
-    @mcp.resource(MANUAL, name="Guia do Astra 34", mime_type="text/markdown",
+    @mcp.resource(MANUAL, name="Guia do Astra 41", mime_type="text/markdown",
                   description="Comandos, exemplos JSON, matemática do motor, restrições e validação.")
     async def report() -> str:
         return load_report()[0]
 
-    @mcp.resource(CONTRACT, name="Comandos do Astra 34", mime_type="application/json",
+    @mcp.resource(CONTRACT, name="Comandos do Astra 41", mime_type="application/json",
                   description="Esquemas das ferramentas instaladas, operações manuais e ajustes permitidos.")
     async def commands() -> str:
         return json.dumps(await contracts(mcp), ensure_ascii=False, allow_nan=False)

@@ -86,7 +86,23 @@ def _fixed_copper(result, want):
     return copper
 
 
-def humanize_result(result, design, settings, want, control, audit, on_accept, emit, *, reconstruct=False, collective_only=False, model25=27):
+def _audit_stages38(settings, vias, model25):
+    """Stages that may still need a whole-board audit after the base sweep."""
+    if not model25 or not settings.humanizacao_curvas:
+        return ()
+    buses = settings.humanizacao_barramentos
+    rows = settings.humanizacao_vias and any(not v[4] for v in vias)
+    return tuple(stage for stage, active in (
+        (1, buses and settings.repulsao_peso > 0 and settings.repulsao_alcance_mm > 0),
+        (2, settings.humanizacao_restricoes),
+        (3, buses or rows),
+        (4, buses), (5, buses), (6, rows),
+        (7, True),  # axes and regional shortening
+    ) if active)
+
+
+def humanize_result(result, design, settings, want, control, audit, on_accept, emit, *,
+                    reconstruct=False, collective_only=False, model25=27, gestao38=False):
     from weaveengine import _core
 
     gates = result.stats.pop("_finish_gates", ())
@@ -94,7 +110,10 @@ def humanize_result(result, design, settings, want, control, audit, on_accept, e
         control.finish_optimization("humanization_no_geometry" if not gates else "optimization_disabled")
         return result
 
+    gestao38 = bool(gestao38 and settings.execution_mode == "phased" and reconstruct
+                    and not collective_only and control.reason != "geometry_only")
     start = perf_counter()
+    deadline = control.deadline
     source = result
     groups, copper = verified_connectivity(source), copper_connectivity(source)
     local = LocalCheck(source, want, design)
@@ -108,19 +127,39 @@ def humanize_result(result, design, settings, want, control, audit, on_accept, e
     scope = {}
     by_layer = {}
 
-    seconds = max(0., control.deadline - control.clock())
+    seconds = max(0., deadline - control.clock())
     if not reconstruct or settings.estilo_cantos != "45" or collective_only:
         model25 = 0
     stage = 0
     schedule = []
+    handoff = False
+    sweep_started = control.clock() if gestao38 else None
+    upcoming = ()
+
     def ready():
-        nonlocal reserved
-        if not control.can_optimize() or reserved:
+        nonlocal reserved, handoff
+        if not control.can_optimize() or reserved or handoff:
             return False
-        if recent_audits and control.deadline - control.clock() <= max(max(recent_audits), 0.1 * seconds if reconstruct else 0.):
+        if not recent_audits and (gestao38 or not model25):
+            return True
+        remaining = deadline - control.clock()
+        audit_cost = max(recent_audits, default=0.)
+        if recent_audits and remaining <= max(audit_cost, 0.1 * seconds if reconstruct and not gestao38 else 0.):
             reserved = True
             return False
-        return not model25 or _core.budget25(stage, seconds, control.deadline-control.clock(), max(recent_audits,default=0.))
+        if gestao38:
+            # Enter the master dispatcher even when projection must yield.
+            # It owns the transitions to folds, rows and regional axes.
+            if stage == 4 and scope.get("phase") != "eixos":
+                return True
+            # Leave one observed validation opportunity per enabled later
+            # block. This restriction vanishes as soon as its stage starts.
+            if upcoming and audit_cost and remaining <= audit_cost * (1 + len(upcoming)):
+                handoff = True
+                schedule[-1]["handoff"] = "pending_audits"
+                return False
+            return True
+        return not model25 or _core.budget25(stage, seconds, remaining, audit_cost)
 
     best_result = source
     history = []
@@ -133,10 +172,21 @@ def humanize_result(result, design, settings, want, control, audit, on_accept, e
     road_stats = {}
 
     def progress(kind, *record):
-        nonlocal best_result, result, local, stage
+        nonlocal best_result, result, local, stage, handoff, sweep_started, upcoming
         if kind == "schedule25":
             stage, label = record
-            schedule.append(dict(stage=stage,label=label,elapsed=seconds-control.deadline+control.clock()))
+            now = control.clock()
+            if gestao38:
+                handoff = False
+                upcoming = tuple(i for i in audit_stages if i > stage)
+                if stage == 0:
+                    sweep_started = now
+                # A handoff can interrupt a batch between preview and commit.
+                # No provisional trace may enter the next stage's index.
+                for wire in provisional:
+                    local.update_trace(wire, result.polylines[wire])
+                provisional.clear()
+            schedule.append(dict(stage=stage, label=label, elapsed=seconds - deadline + now))
             emit(dict(type=kind,**schedule[-1]))
             return
         if kind == "report27":
@@ -174,10 +224,20 @@ def humanize_result(result, design, settings, want, control, audit, on_accept, e
             history.append(dict(sweep=sweep, previous=old, score=score, retained=improved))
             if improved:
                 best_result = result
+                if gestao38 and upcoming:
+                    now = control.clock()
+                    elapsed = now - sweep_started
+                    sweep_started = now
+                    history[-1]["seconds"] = elapsed
+                    if not handoff and deadline - now <= elapsed + len(upcoming) * max(recent_audits, default=0.):
+                        handoff = True
+                        schedule[-1]["handoff"] = "next_sweep"
             else:
+                restore = not gestao38 or result is not best_result or bool(provisional)
                 result = best_result
                 # Post-sweep edits must see the same copper as the accepted checkpoint.
-                local = LocalCheck(result, want, design)
+                if restore:
+                    local = LocalCheck(result, want, design)
                 provisional.clear()
             return
         if kind == "organizer":
@@ -199,6 +259,7 @@ def humanize_result(result, design, settings, want, control, audit, on_accept, e
     enabled = (settings.humanizacao_respiro, settings.humanizacao_curvas, settings.humanizacao_barramentos,
                settings.humanizacao_pads, settings.humanizacao_vias, settings.humanizacao_alimentacao)
     traces, vias = _inputs(result, settings)
+    audit_stages = _audit_stages38(settings, vias, model25) if gestao38 else ()
     emit(dict(type="humanization_before", polylines=source.polylines, layers=source.wire_layer,
               widths={item[0]: item[3] for item in traces}, vias=[p.centre for p in source.vias]))
 
@@ -278,9 +339,14 @@ def humanize_result(result, design, settings, want, control, audit, on_accept, e
             if ready():
                 reason = "cobre" if copper_connectivity(candidate) != copper else (
                     "planos" if verified_connectivity(candidate) != groups else "auditoria")
+        if gestao38 and reason == "auditoria" and not control.can_optimize():
+            reason = "tempo"
         if reason == "auditoria":
             drc_started = control.clock()
-            accepted = audit(candidate) and control.can_optimize()
+            passed = audit(candidate)
+            accepted = passed and control.can_optimize()
+            if gestao38 and passed and not accepted:
+                reason = "tempo"
             elapsed_drc = control.clock() - drc_started
             recent_audits.append(control.clock() - started)
             del recent_audits[:-3]
@@ -311,7 +377,10 @@ def humanize_result(result, design, settings, want, control, audit, on_accept, e
         settings.estilo_cantos == "45" and settings.humanizacao_curvas, reconstruct, seconds,
         (settings.repulsao_alcance_mm, settings.fanout_reach, settings.repulsao_peso, settings.repulsao_paralelismo)
         if reconstruct else None, constrained=reconstruct and settings.humanizacao_restricoes,
-        collective=reconstruct, collective_only=collective_only, master=master, model25=model25)
+        collective=reconstruct, collective_only=collective_only, master=master, model25=model25,
+        faixas37=bool(model25 == 27 and getattr(settings, "faixas37", False)
+                      and settings.humanizacao_barramentos and settings.humanizacao_curvas),
+        **({"gestao38": True} if gestao38 else {}))
     control.finish_optimization("optimization_audit_reserve" if reserved else "no_improvement")
     reason = control.history[-1]["reason"]
     result.stats["humanization"] = dict(before=dict(zip(METRICS, before)), after=dict(zip(METRICS, after)),
@@ -326,6 +395,8 @@ def humanize_result(result, design, settings, want, control, audit, on_accept, e
         collective=collective, report27=summary27, model25=model25, schedule25=schedule, master_passes=master_passes, batch_checks=checks, organization=groups_tested, quality_history=history, gate_order_preserved=not rebuilt,
         rebuilt_corridors=len(rebuilt), seconds=perf_counter() - start, by_layer=by_layer,
         sweeps=scope.get("sweep", 0), batches=batch_count, global_drc_seconds=audit_seconds, stop_reason=reason)
+    if gestao38:
+        result.stats["humanization"]["gestao38"] = True
     # Separate display geometry from the immutable negotiation snapshot.
     result.stats["geometric_crossings"] = rebuilt
     result.stats.update(optimization_attempted=sum(row[1] for row in phases),

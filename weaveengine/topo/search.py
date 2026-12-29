@@ -308,7 +308,7 @@ def route(pmap: PlanarMap, state: TopoState, src_pad: int | None, dst_pad: int, 
         if pen is no_pen:
             pen = np.zeros(pmap.num_edges)
         book.add(li, owner, weight, arrays(pmap, state), pen)
-    if getattr(state, "_feedback34", None):
+    if getattr(state, "_feedback34", None) or getattr(state, "_tolls39", None):
         from weaveengine.plan.feedback34 import add_cost
         pen = add_cost(pmap, state, net, pen, no_pen)
     cor = np.zeros(1, dtype=np.uint8)

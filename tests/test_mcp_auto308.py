@@ -51,7 +51,7 @@ def test_offered_copy_shown_automatically_label_and_tools_stable(tmp_path, monke
 
     async def run():
         async with client(service, read_timeout_seconds=timedelta(seconds=20)) as s:
-            assert len((await s.list_tools()).tools) == 17
+            assert len((await s.list_tools()).tools) == 22
             status = await invoke(s, "estado")
             assert status["board"] == saved["board"] and status["origin"] == "manual"
             assert status["pcb_uid"] == source.uid
@@ -122,7 +122,7 @@ def test_slow_preload_does_not_block_tools_list_or_overtake_tool_requests(tmp_pa
     async def run():
         async with client(service, read_timeout_seconds=timedelta(seconds=10)) as s:
             tools = await s.list_tools()
-            assert len(tools.tools) == 17 and ws.active is None
+            assert len(tools.tools) == 22 and ws.active is None
             release.set()
             assert (await invoke(s, "estado"))["board"] == saved["board"]
     try:

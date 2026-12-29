@@ -500,9 +500,14 @@ pub(in crate::humanize) fn run(
     test: &Bound<'_, PyAny>,
     commit: &Bound<'_, PyAny>,
     progress: Option<&Bound<'_, PyAny>>,
-    mode:u8, fixed:&[FixedCopper], mesh:&[Gates], quantum:f64,
+    mode:u8, fixed:&[FixedCopper], mesh:&[Gates], quantum:f64, faixas37:bool,
 ) -> PyResult<Phase> {
     let now = Instant::now();
+    // Establish the audit baseline only after the validated collective edits.
+    // This pass shares the projection budget and cannot extend the deadline.
+    let prior = if faixas37 && mode == 27 && enable[2] && ready.call0()?.is_truthy()? {
+        regional26::pass37(ts, vs, enable, gap, ready, test, commit, progress, fixed, mesh, quantum)?
+    } else { (0, 0) };
     let base = metrics(ts, vs);
     let aligned = count(vs);
     let mut audit = Audit {
@@ -513,7 +518,7 @@ pub(in crate::humanize) fn run(
         aligned,
         base,
     };
-    let (mut tried, mut done) = (0, 0);
+    let (mut tried, mut done) = prior;
     for (option,stage,name,flag) in [(2,4,"projecao",2),(3,5,"dobras",2),(4,6,"fileiras",4)] {
         if (!matches!(mode,26|27|71..=73) && mode!=5 && mode!=option) || !enable[flag] {continue}
         if stage>4 {stage25(progress,mode,stage,name)?;}

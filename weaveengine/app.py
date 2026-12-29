@@ -19,7 +19,7 @@ from shapely.geometry import Point
 from PySide6.QtGui import QAction, QBrush, QColor, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QFrame, QGraphicsScene, QGraphicsView, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
                                QTabWidget, QVBoxLayout, QWidget)
@@ -41,6 +41,158 @@ from weaveengine.viz.svg import export_result
 LAYER_COLORS = ["#e0483c", "#3c7be0", "#35b56a", "#c9a227", "#b06cff", "#22cfcf"]
 BACKGROUND = "#121212"
 BOARD = "#1b2a1f"
+
+
+def _reading_size(minimum):
+    """Qt re-polishes the tab bar when it is reparented. Give it a point
+    size in its own style, preserving larger platform fonts and DPI scaling."""
+    font = QApplication.font()
+    if font.pointSizeF() > 0:
+        return f"{max(minimum, font.pointSizeF()):g}pt"
+    dpi = QApplication.primaryScreen().logicalDotsPerInchY()
+    return f"{max(font.pixelSize(), math.ceil(minimum * dpi / 72))}px"
+
+
+def _readable_tabs(tabs):
+    # Constant weight and padding prevent a jump when the selected label changes.
+    bar = tabs.tabBar()
+    tabs.setUsesScrollButtons(True)
+    tabs.setElideMode(Qt.ElideNone)
+    bar.setStyleSheet("QTabBar { font-size: " + _reading_size(11) + "; font-weight: 600; }" + """
+        QTabBar::tab {
+            padding: 6px 9px;
+            border: 0;
+            border-bottom: 3px solid palette(mid);
+            background: palette(window);
+            color: palette(window-text);
+        }
+        QTabBar::tab:selected {
+            background: palette(base);
+            color: palette(text);
+            border-bottom: 3px solid palette(highlight);
+        }
+        QTabBar::tab:hover:!selected { background: palette(alternate-base); }
+        QTabBar::tab:disabled { color: palette(mid); }
+    """)
+
+
+class _AdvancedTabRows(QWidget):
+    """Keep the actual tab pages and expose their titles without horizontal scrolling."""
+    def __init__(self, tabs, primary_count):
+        super().__init__()
+        self.tabs = tabs
+        self.primary_count = primary_count
+        self.rows = QVBoxLayout(self)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(2)
+        self.titles = []
+        self.buttons = []
+        self.setStyleSheet("QPushButton {font-size: " + _reading_size(11) + """; font-weight: 600;
+           color: palette(window-text); background: palette(window);
+           border: 0; border-bottom: 2px solid palette(mid); padding: 5px 7px; }
+           QPushButton:hover {background: palette(alternate-base);}
+           QPushButton:focus {border-bottom: 2px solid palette(highlight);}
+           QPushButton:checked {color: palette(highlighted-text); background: palette(highlight);
+                                border-bottom-color: palette(highlight);}
+        """)
+        for index in range(tabs.count()):
+            title = tabs.tabText(index)
+            self.titles.append(title)
+            button = QPushButton(title, self)
+            button.setAutoDefault(False)
+            button.setCheckable(True)
+            button.setAccessibleName(title)
+            button.clicked.connect(lambda _, i=index: self.select(i))
+            self.buttons.append(button)
+        tabs.currentChanged.connect(self.highlight)
+        self.highlight(tabs.currentIndex())
+        self._last_width = 0
+        self._refresh = QTimer(self)
+        self._refresh.setSingleShot(True)
+        self._refresh.timeout.connect(self.reflow)
+
+    def event(self, event):
+        result = super().event(event)
+        # Wait for Qt to apply the new font to the children before remeasuring.
+        if hasattr(self, "_refresh") and event.type() in (
+            QEvent.FontChange, QEvent.StyleChange, QEvent.ApplicationFontChange,
+            getattr(QEvent, "DevicePixelRatioChange", None),
+        ):
+            self._last_width = 0
+            if self.isVisible():
+                self._refresh.start(0)
+        return result
+
+    def select(self, index):
+        self.tabs.setCurrentIndex(index)
+        self.highlight(self.tabs.currentIndex())
+
+    def highlight(self, index):
+        for i, button in enumerate(self.buttons):
+            button.setChecked(i == index)
+
+    def toggle(self, show):
+        self.tabs.tabBar().setVisible(not show)
+        self.setVisible(show)
+        if show:
+            self.reflow()
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        size.setWidth(0)  # allow reflow after shrinking a previously wide window
+        return size
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.reflow()
+
+    def reflow(self):
+        width = self.width()
+        if width <= 1 or width == self._last_width:
+            return
+        self._last_width = width
+        while self.rows.count():
+            line = self.rows.takeAt(0).layout()
+            while line.count():
+                line.takeAt(0)
+            line.deleteLater()
+        metrics = self.buttons[0].fontMetrics()
+
+        def span(text):
+            # Include the horizontal padding, gap and rounding at fractional scales.
+            return max(metrics.horizontalAdvance(part) for part in text.splitlines()) + 18
+
+        def split(text):
+            choices = [text[:i] + "\n" + text[i+1:] for i, c in enumerate(text) if c == " "]
+            return min(choices, key=span) if choices else text
+
+        for start, end in ((0, self.primary_count), (self.primary_count, len(self.buttons))):
+            titles = self.titles[start:end]
+            if sum(span(title) for title in titles) > width:
+                titles = [split(t) if span(t) > 115 else t for t in titles]
+            used = 0
+            # Give both lines about the same number of items on narrow panels.
+            count = len(titles)
+            while count > 1 and any(sum(span(t) for t in titles[j:j+count]) > width
+                                    for j in range(0, len(titles), count)):
+                count -= 1
+            per_row = math.ceil(len(titles) / math.ceil(len(titles) / count))
+            for i, title in enumerate(titles, start):
+                if (i-start) % per_row == 0 or used + span(title) > width:
+                    row = QHBoxLayout()
+                    row.setSpacing(1)
+                    self.rows.addLayout(row)
+                    used = 0
+                button = self.buttons[i]
+                button.setText(title)
+                button.setMinimumWidth(span(title) - 3)
+                row.addWidget(button, 1)
+                used += span(title)
+        for i in range(self.rows.count()):
+            row = self.rows.itemAt(i).layout()
+            height = max(row.itemAt(j).widget().sizeHint().height() for j in range(row.count()))
+            for j in range(row.count()):
+                row.itemAt(j).widget().setFixedHeight(height)
 
 
 class BoardView(QGraphicsView):
@@ -104,7 +256,12 @@ class BoardView(QGraphicsView):
         self._fit_scale = 1.0
 
     # -- the board itself -----------------------------------------------------
-    def set_board(self, board) -> None:
+    def clear_board(self) -> None:
+        """Release every reference to deleted QGraphicsItems before the next repaint."""
+        self._settle.stop()
+        self.board = None
+        self.visible = {}
+        self.wire_info = {}
         self.heat_items.clear()
         self.heat.clear()
         self.heat_layer = 0
@@ -113,6 +270,9 @@ class BoardView(QGraphicsView):
         self.outline_items, self.name_items, self.selection_items = [], [], []
         self.trace_items, self.detail_items, self._thin = [], [], None
         self.pad_items, self.selection = [], None
+
+    def set_board(self, board) -> None:
+        self.clear_board()
         self.board = board
         self.widths = {}  # net -> width drawn, where the routing narrowed it (``router.reach``)
         self.visible = {i: True for i in range(len(board.layers))}
@@ -994,6 +1154,7 @@ class SettingsDialog(QDialog):
         shown under that rule's row; ``board`` names it. None: no board is open."""
         super().__init__(parent, Qt.Widget if embedded else Qt.Dialog)
         self.embedded = embedded
+        self.setStyleSheet("QWidget { font-size: " + _reading_size(10) + "; }")
         self._loading = False
         self.detected_labels = {}
         self.design = None
@@ -1006,6 +1167,7 @@ class SettingsDialog(QDialog):
         self.option_hints = {}
         self.option_warnings = {}
         tabs = QTabWidget()
+        _readable_tabs(tabs)
         self.advanced = QCheckBox("Mostrar ajustes avançados")
         self.advanced.setObjectName("advanced")
         primary = ("Metas e fases", "Regras", "DFM", "Fanout inteligente", "Roteamento",
@@ -1013,9 +1175,9 @@ class SettingsDialog(QDialog):
         groups = {
             "Fanout inteligente": ("fanout_to_planes", "fanout_reach", "easyeda_orfaos", "fanout_prioritario",
                                    "saidas_alternativas", "fanout_plano_orfaos"),
-            "Roteamento": ("icm_marginal", "pendencias_dirigidas", "ordem_ligacoes", "desvio_extra_mm", "recuperacao_local", "reconexao_dinamica33", "ripup"),
+            "Roteamento": ("coordenacao37", "icm_marginal", "pendencias_dirigidas", "ordem_ligacoes", "desvio_extra_mm", "recuperacao_local", "reconexao_dinamica33", "ripup"),
             "Campo de repulsão": ("fluxo_residual", "geometria_incremental", "campo_congestionamento", "balanceamento_camadas", "proteger_planos"),
-            "Acabamento final": ("acabamento", "humanizacao", "estilo_cantos", "teardrops"),
+            "Acabamento final": ("acabamento", "humanizacao", "faixas37", "estilo_cantos", "teardrops"),
             "Execution": ("routing_mode", "workers"),
         }
         grouped = {name: group for group, names in groups.items() for name in names}
@@ -1039,6 +1201,15 @@ class SettingsDialog(QDialog):
                 tabs.addTab(scroll, {"Execution": "Metas e fases", "Layers": "Camadas e redes", "Native": "Planos de cobre" if features.NATIVE_INTEGRATIONS_ENABLED else "Planos (integração adiada)", "Speed": "Modo, CPU e memória", "Routing": "Roteamento", "Rules": "Regras",
                                      "View": "Visualização", "Teardrops": "Reforços", "Negotiation": "Negociação e recuperação local"}.get(group, group))
             form = forms[group]
+            if name == "modo_completude":
+                self.completion_block = QGroupBox("Modo completude")
+                self.completion_block.setObjectName("completion41")
+                form.addRow(self.completion_block)
+                completion_form = QFormLayout(self.completion_block)
+                completion_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+                completion_form.setVerticalSpacing(5)
+            if name in ("modo_completude", "completude_minutos"):
+                form = completion_form
             value = getattr(Settings(), name)
             if name == "layer_policies":
                 self.layer_editor = LayerPolicyEditor()
@@ -1115,6 +1286,10 @@ class SettingsDialog(QDialog):
                     spin.setSingleStep(1.0)
                 if name == "workers":
                     spin.setRange(1, 6)
+                if name == "completude_minutos":
+                    spin.setRange(1, 1440)
+                    spin.setSuffix(" min")
+                    spin.setToolTip(description)
                 if name in ("negociacao_mesmo_bloqueio", "negociacao_bloqueios_diferentes",
                             "rodadas_estagnacao", "multiplicador_teto_precos"):
                     spin.setMinimum(1)
@@ -1150,12 +1325,14 @@ class SettingsDialog(QDialog):
                 form.addRow(label, spin)
                 self.readers[name], self.writers[name] = spin.value, spin.setValue
                 self.controls[name] = spin
+            if name in ("max_ripup_rounds", "negociacao_adicional_min"):
+                self.__dict__.setdefault("_legacy_limits38", {})[name] = form
             if name in RULES:
                 self.detected_labels[name] = self._detected_label(name, detected, board)
                 form.addRow(self.detected_labels[name])
             hint = self.option_hints[name] = QLabel(description)
             hint.setTextFormat(Qt.PlainText)
-            hint.setStyleSheet("color: gray; font-size: 11px; margin-bottom: 6px;")
+            hint.setStyleSheet("margin-bottom: 6px;")
             hint.setWordWrap(True)
             form.addRow(hint)
             if name == 'repulsao_peso' or any(name in targets for _, _, targets, _ in INTERACTIONS):
@@ -1248,9 +1425,12 @@ class SettingsDialog(QDialog):
         intro.setWordWrap(True)
         layout.addWidget(intro)
         layout.addWidget(self.advanced)
+        self.advanced_rows = _AdvancedTabRows(tabs, len(primary))
+        self.advanced_rows.hide()
+        self.advanced.toggled.connect(self.advanced_rows.toggle)
+        layout.addWidget(self.advanced_rows)
         layout.addWidget(tabs)
         where = self.where = QLabel(f"Arquivo de configuração: {path}")
-        where.setStyleSheet("color: gray; font-size: 11px;")
         where.setWordWrap(True)
         layout.addWidget(where)
         self.feedback = QLabel()
@@ -1299,15 +1479,21 @@ class SettingsDialog(QDialog):
                                  f"{outer} mm. O raio de isenção acompanha o fanout até ¼ do alcance do campo.")
         for name, notice in self.option_warnings.items():
             notice.setText("\n".join(messages[name]))
-            notice.setVisible(bool(messages[name]))
+            notice.setVisible(bool(messages[name]) and not (name in getattr(self, "_legacy_limits38", {}) and read["execution_mode"]() == "phased"))
 
     def _execution_mode_changed(self):
         if self._loading:
             return
         phased = self.readers["execution_mode"]() == "phased"
+        self.completion_block.setEnabled(phased)
         for name in ("search_time_limit", "connection_target", "optimization_time_limit", "native_plane_validation"):
             if name in self.controls:
                 self.controls[name].setEnabled(phased and (name != "native_plane_validation" or features.NATIVE_INTEGRATIONS_ENABLED))
+        for key, form in getattr(self, "_legacy_limits38", {}).items():
+            form.setRowVisible(self.controls[key], not phased)
+            form.setRowVisible(self.option_hints[key], not phased)
+            if key in self.option_warnings and phased:
+                self.option_warnings[key].hide()
         if "time_limit" in self.controls:
             self.controls["time_limit"].setEnabled(not phased)
         self._native_availability()
@@ -1432,15 +1618,13 @@ class SettingsDialog(QDialog):
         """What the open board gives for this rule, or a warning that it gives nothing."""
         if detected is None:
             label = QLabel("Open a board to see the value it gives")
-            label.setStyleSheet("color: gray; font-size: 11px;")
         else:
             value, source = detected[name]
             if value is None:
                 label = QLabel(f"⚠ Not detected in {board}: {source}")
-                label.setStyleSheet("color: #e8a33d; font-size: 11px; font-weight: bold;")
+                label.setStyleSheet("color: palette(window-text); font-weight: bold;")
             else:
                 label = QLabel(f"Detected in {board}: {value:g} mm, {source}")
-                label.setStyleSheet("color: #6fbf73; font-size: 11px;")
         label.setWordWrap(True)
         return label
 
@@ -1523,7 +1707,7 @@ class SettingsDialog(QDialog):
 class MainWindow(ManualHost, QMainWindow):
     def __init__(self, settings_path: str | None = None):
         super().__init__()
-        self.setWindowTitle(f"Astra · Modelo 34 · Reconexão e precisão — WeaveEngine {__version__}")
+        self.setWindowTitle(f"Astra · Modelo 41 · Roteamento assistido — WeaveEngine {__version__}")
         self._pending_editor = False
         self._editing = False
         self.resize(1400, 900)
@@ -1557,6 +1741,7 @@ class MainWindow(ManualHost, QMainWindow):
 
         self.view = BoardView()
         self.main_tabs = QTabWidget()
+        _readable_tabs(self.main_tabs)
         self.main_tabs.addTab(self.view, "Placa e progresso")
         self.setCentralWidget(self.main_tabs)
         self._build_actions()
@@ -1571,6 +1756,9 @@ class MainWindow(ManualHost, QMainWindow):
         self.live_tab.layout().insertWidget(1, self.openc_panel)
         self.live_index = self.main_tabs.addTab(self.live_tab, "IA ao vivo")
         self.live_tab.sessionCount.connect(self._live_count)
+        from weaveengine.assist_view36 import AssistancePanel
+        self.assistance36 = AssistancePanel(self)
+        self.main_tabs.addTab(self.assistance36, "Assistência")
         from weaveengine.donations import DonationTab
         self.donation_tab = DonationTab()
         self.main_tabs.addTab(self.donation_tab, "Doações")
@@ -1632,6 +1820,8 @@ class MainWindow(ManualHost, QMainWindow):
 
         self.act_open = action("Abrir placa…", self.open_dialog, "Ctrl+O", tip="Selecione a placa que será roteada. Confira as camadas e as regras após abrir.")
         self.act_route = action("Rotear", self.route, "Ctrl+R", False, tip="Inicie o roteamento ou retome a busca salva quando disponível.")
+        self.act_recovery40 = action("Recuperação intensiva", self.recover40, "Ctrl+Alt+R", False,
+                                     tip="Resolva uma pendência de cada vez sobre o resultado validado.")
         self.act_manual = action("Controle manual", self.control_manual, "Ctrl+M", False,
                                  tip="Edite o cobre de uma placa EasyEDA ou pause a busca no último checkpoint.")
         self.act_organize = action("Otimizar roteamento existente", self.optimize_existing, "Ctrl+Alt+O", False,
@@ -2080,6 +2270,9 @@ class MainWindow(ManualHost, QMainWindow):
         self.job = Job(self.dsn_path, self.settings, state)
         try:
             from weaveengine.saved_checkpoint import begin
+            self._completion41 = None
+            if self.interactive and not geometry_only and self.settings.execution_mode == "phased":
+                self.job.enable_questions()
             self.job.checkpoint_owner = begin(self.dsn_path)
             self.job.start()
             self._showing_saved = False
@@ -2092,6 +2285,7 @@ class MainWindow(ManualHost, QMainWindow):
         self.say("Organizando o cobre validado sem nova busca." if geometry_only else "Retomando o último checkpoint validado. A reconstrução das camadas e do diário pode levar alguns minutos."
                  if improving else "Roteamento iniciado.")
         self.act_route.setEnabled(False)
+        self.act_recovery40.setEnabled(False)
         self.act_mcp.setEnabled(False)
         self.act_manual.setEnabled(bool(getattr(self.dsn_path, "uid", None)) and self.settings.execution_mode == "phased")
         self.act_manual.setText("Pausar e editar")
@@ -2109,7 +2303,63 @@ class MainWindow(ManualHost, QMainWindow):
         self.progress.setValue(0)
         self.phase_label.setText("Reconstruindo a topologia do checkpoint…" if improving else "Iniciando o roteamento…")
 
+    def recover40(self):
+        if self.native_job is not None or (self.job and self.job.running()) or not self._ses_checkpoint:
+            return
+        from weaveengine.intensive_view40 import configure
+        configure(self)
+
+    def _dismiss_completion(self):
+        box = getattr(self, "_question41", None)
+        self._question41 = None
+        if box is not None:
+            box.close()
+            box.deleteLater()
+
+    def _completion_event(self, event):
+        action = event["action"]
+        text = event.get("text", "")
+        if action in ("ask", "dismiss", "declined", "switch", "started", "finished", "error"):
+            self._dismiss_completion()
+        if action == "ask":
+            if self._stopping or not self.interactive or not self.job or not self.job.running():
+                return
+            job, token = self.job, event["token"]
+            box = self._question41 = QMessageBox(self)
+            box.setWindowTitle("Astra · Modo completude")
+            box.setIcon(QMessageBox.Question)
+            box.setTextFormat(Qt.PlainText)
+            box.setText("Entrar no modo completude?")
+            box.setInformativeText(text)
+            yes = box.addButton("Iniciar recuperação", QMessageBox.AcceptRole)
+            no = box.addButton("Não nesta execução", QMessageBox.RejectRole)
+            box.setDefaultButton(no)
+            box.setEscapeButton(no)
+            def answered(_):
+                if self._question41 is box:
+                    self._question41 = None
+                    if self.job is job and not self._stopping:
+                        job.answer_completion(token, box.clickedButton() is yes)
+                    box.deleteLater()
+            box.finished.connect(answered)
+            # Do not run a nested Qt event loop. The worker can improve the
+            # checkpoint, invalidate this question or finish while it is open.
+            box.setWindowModality(Qt.NonModal)
+            box.show()
+        elif action in ("switch", "started", "progress", "accepted"):
+            self._completion41 = text or "Recuperando uma ligação por vez"
+            state = self.execution
+            if state is not None:
+                state.update({k: event[k] for k in ("valid", "total") if k in event})
+                if event.get("remaining_seconds") is not None:
+                    state["until"] = time.monotonic() + max(0, event["remaining_seconds"])
+        elif action in ("error", "finished"):
+            self._completion41 = None
+        if text and action != "progress":
+            self.say(text)
+
     def stop(self) -> None:
+        self._dismiss_completion()
         if self.native_job is not None:
             self.native_job["cancel"].set()
             self.act_stop.setEnabled(False)
@@ -2161,6 +2411,11 @@ class MainWindow(ManualHost, QMainWindow):
         self.act_settings.setEnabled(True)
         self.configuration.setEnabled(True)
         self._manual_idle()
+        stats = getattr(self.result, "stats", {})
+        self.act_recovery40.setEnabled(bool(self._ses_checkpoint and routed and
+            getattr(self.dsn_path,"uid",None) and stats.get("final_drc_ok") and
+            stats.get("final_accepted") and stats.get("routed",0)<stats.get("connections",0)
+            and not getattr(self.result,"native_proof",None)))
         self._sync_live_local()
 
     def pump(self) -> None:
@@ -2196,10 +2451,16 @@ class MainWindow(ManualHost, QMainWindow):
                 candidate = event["result"]
                 if self._ses_checkpoint is None or event["valid"] >= self._ses_checkpoint[1].stats.get("routed", 0):
                     self._ses_checkpoint = (self.routed_design, candidate, self.settings, event["want"])
+                    if candidate.stats.get("manual30"):
+                        draw = None
+                        self.result = candidate
+                        self._show(candidate)
                     if self.main_tabs.currentWidget() is self.live_tab:
                         self._sync_live_local()
                     if self._stopping:
                         self.act_ses.setEnabled(True)
+            elif kind == "completion41":
+                self._completion_event(event)
             elif kind == "progress":
                 self.tracker.event(event)
             elif kind == "execution":
@@ -2241,18 +2502,21 @@ class MainWindow(ManualHost, QMainWindow):
                 self.say(f"Pass {event['pass']} finished: {event['open']} of {event['connections']} connections open, {event['vias']} vias")
                 self.variants = {}
             elif kind == "done":
+                self._dismiss_completion()
                 self._finished(event)
-                if self.result.kept is None and self._stopping:
+                if self.result.kept is None and self._stopping and not self.result.stats.get("manual30"):
                     self._restore_saved()
                     self._idle()
                 draw = None
             elif kind == "error":
+                self._dismiss_completion()
                 self.say("ERROR: " + event["text"])
                 if event.get("trace"):
                     self.say(event["trace"])
                 self.phase_label.setText("failed: " + event["text"])
-                self._restore_saved()
+                self._restore_saved(include_manual=True)
                 self._idle()
+                draw = None
             if kind in ("done", "error") and self._pending_editor and not self._route_close_pending:
                 self.act_manual.setEnabled(False)
                 QTimer.singleShot(0, self._after_manual_stop)
@@ -2290,11 +2554,15 @@ class MainWindow(ManualHost, QMainWindow):
                               if type(remaining) in (int, float) and math.isfinite(remaining) else None)
         self.execution = state
         if stage_changed:
+            if event["stage"] != "search":
+                self._dismiss_completion()
+                self._completion41 = None
             title = {"search": "Busca por conexões e vias", "optimize": "Otimização das conexões existentes",
                      "validate": "Validação final", "complete": "Execução concluída"}[event["stage"]]
             reason = {"connection_target": "meta de conexões atingida", "search_time": "tempo de busca atingido",
                       "optimization_time": "tempo de otimização atingido", "optimization_disabled": "otimização desativada",
                       "no_improvement": "sem novas melhorias", "exhausted": "alternativas de busca concluídas",
+                      "completion41": "modo completude encerrado",
                       "cancelled": "parada solicitada; resultado preservado",
                       "native_validation_failed": "verificação nativa interrompida; checkpoint anterior preservado",
                       "resource_limit": "falha de alocação",
@@ -2313,6 +2581,9 @@ class MainWindow(ManualHost, QMainWindow):
         self.pass_label.setText(label)
         detail = {"search": "Buscando novas conexões e vias", "optimize": "Preservando conexões; sem criar novas vias",
                   "validate": "Verificando o resultado final", "complete": "Execução concluída"}[phase]
+        if phase == "search" and getattr(self, "_completion41", None):
+            self.pass_label.setText("Modo completude")
+            detail = self._completion41
         if "valid" in state and "total" in state:
             detail += f" · conexões válidas: {state['valid']}/{state['total']}"
         if state.get("reason") == "resource_limit":
@@ -2434,11 +2705,17 @@ class MainWindow(ManualHost, QMainWindow):
             self.time_label.setText(f"Tempo total: {clock(event['seconds'])}")
             reason = {"connection_target": "meta de conexões atingida", "search_time": "tempo de busca atingido",
                       "exhausted": "alternativas de busca concluídas", "cancelled": "parada solicitada",
+                      "completion41": "modo completude encerrado",
                       "native_validation_failed": "verificação nativa interrompida; checkpoint anterior preservado",
                       "resource_limit": "falha de alocação",
                       "memory_safety": "limite físico ou comprometido de memória"}.get(summary.get("search_stop_reason"))
             if reason:
                 self.say(f"Busca encerrada: {reason}.")
+            if (self.act_recovery40.isEnabled() and not summary.get("cancelled")
+                    and not self._route_close_pending and not self._pending_editor):
+                left = stats['connections'] - stats['routed']
+                self.say(f"Restam {left} ligações. Para investigar uma por vez, escolha Recuperação intensiva.")
+                self.phase_label.setText(self.phase_label.text()+f" · {left} pendentes · Recuperação intensiva disponível")
         if stats.get("improved") is False:
             self.phase_label.setText(self.phase_label.text() + "; no better found, the routing is as it was")
 
@@ -2596,7 +2873,7 @@ class MainWindow(ManualHost, QMainWindow):
         self.native_job = dict(thread=thread, queue=events, cancel=cancel)
         self.native_report = None
         for action in (self.act_route, self.act_organize, self.act_restart, self.act_open, self.act_settings,
-                       self.act_ses, self.act_native, self.act_svg):
+                       self.act_ses, self.act_native, self.act_svg, self.act_recovery40):
             action.setEnabled(False)
         self.configuration.setEnabled(False)
         self.act_stop.setEnabled(True)

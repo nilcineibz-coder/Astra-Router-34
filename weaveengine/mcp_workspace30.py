@@ -50,7 +50,10 @@ def _files(directory):
             yield file
 
 
-class Workspace:
+from weaveengine.assistant36 import AssistanceTools
+
+
+class Workspace(AssistanceTools):
     def __init__(self, root):
         self.root = Path(root).resolve(strict=True)
         self.out = self.root / "Resultados MCP"
@@ -93,7 +96,7 @@ class Workspace:
         return current
 
     def _free(self):
-        if self.pending is not None or self.job is not None:
+        if self.pending is not None or self.job is not None or self.assistant is not None:
             raise ValueError("Há uma proposta ou busca em andamento. Consulte estado antes de continuar.")
 
     def _set(self, board, source, checkpoint, origin):
@@ -174,6 +177,7 @@ class Workspace:
         a = self._check(revision, True)
         cp = a["checkpoint"]
         settings, details = adjust(cp[2], changes, layers=cp[1].board.layers)
+        a.pop("last_review36",None)
         a.update(settings=settings, overrides=copy.deepcopy(details["changes"]),
                  revision=secrets.token_hex(12))
         return dict(revision=a["revision"], saved=False, scope="session", **details)
@@ -209,6 +213,10 @@ class Workspace:
                       source_sha256=a["identity"][0], revision=a["revision"], origin=a["origin"],
                       overview=overview(a["checkpoint"]), notice=NOTICE,
                       overrides=copy.deepcopy(a.get("overrides", {})))
+        if self.assistant is not None:
+            result["job36"]=self.assistant.poll()
+        if "last_review36" in a:
+            result["last_review36"]=copy.deepcopy(a["last_review36"])
         if self.pending is not None:
             result["proposal"] = self._proposal()
         if self.job is not None:
@@ -380,6 +388,9 @@ class Workspace:
             job.close()
 
     def close(self):
+        if self.assistant is not None:
+            self.assistant.stop.set()
+            self.assistant=None
         if self.live is not None:
             self.live.close()
         if self.job is not None:

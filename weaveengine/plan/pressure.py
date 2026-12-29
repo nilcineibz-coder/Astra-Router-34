@@ -16,6 +16,26 @@ def enabled(ctx):
             and ctx.board.native_easyeda and gate_pressures is not None)
 
 
+def known_layers_only(ctx):
+    return (getattr(getattr(ctx, "options", None), "coordenacao37", False)
+            and ctx.board.native_easyeda)
+
+
+def demand_share(ctx, conn):
+    # An empty route may be real (no intermediate gates). Only a missing
+    # key means phase 0 found no path on that layer in coordinated mode.
+    count = len(conn.demand_gates if known_layers_only(ctx) else conn.layers)
+    return conn.weight / count if count else 0.0
+
+
+def invalidate_demand(ctx, conn):
+    # Dynamic bridge endpoints can change the gate blocks of a large net.
+    index = getattr(ctx, "_pressure_demand_index", None)
+    if index is not None and known_layers_only(ctx):
+        for layer in ctx.layers:
+            index[1].pop((conn.net_id, layer.index), None)
+
+
 def accept_detour(base_cost, alt_cost, base_length, alt_length, base_pressure, alt_pressure):
     return accept_pressure_detour(base_cost, alt_cost, base_length, alt_length, base_pressure, alt_pressure)
 
@@ -51,7 +71,7 @@ def _own_demand(ctx, net, layer_id, gates):
             peer = ctx.conns[wire]
             path = peer.demand_gates.get(layer_id)
             if path:
-                share = peer.weight / len(peer.layers)
+                share = demand_share(ctx, peer)
                 for gate in path.intersection(gates):
                     result[gate] += share
     return result
@@ -90,6 +110,7 @@ def gate_pressure(ctx, conn, layer, gates, *, balance=False):
     exits = getattr(ctx, "_escape_gates", {})
     load, cap, hist = state.load, state.cap, state.hist
     same_net_routed = bool(state.by_net.get(net))
+    known = ctx.options.demand and known_layers_only(ctx)
     rows = []
     for g in gates:
         used, capacity = load[g], cap[g]
@@ -98,9 +119,10 @@ def gate_pressure(ctx, conn, layer, gates, *, balance=False):
         nominal = layer.demand[g] - own.get(g, 0.0) if ctx.options.demand else 0.0
         aerial = 0.0
         if ctx.options.lookahead:
-            aerial = fsum(peer.weight / len(peer.layers)
+            aerial = fsum(demand_share(ctx, peer) if known else peer.weight / len(peer.layers)
                           for wire in layer.air_index.get(g, ())
-                          if (peer := ctx.conns[wire]).net_id != net)
+                          if (peer := ctx.conns[wire]).net_id != net
+                          and (not known or li in peer.demand_gates))
         exit_width = max((width for owner, users, centre, width in exits.get((li, g), ())
                           if owner != net and users <= ctx.unrouted and centre == pmap.edge_mid_list[g]
                           and width <= capacity - used + 1e-9), default=0.0)

@@ -148,9 +148,10 @@ def score(ctx: Context, conn: Connection, cand: Candidate) -> float:
         mids = layer.pmap.edge_mid_list
         total += guide33([ctx.pad_centre(conn.src), *(mids[g] for g in cand.path.gates),
                           ctx.pad_centre(conn.dst)], ctx.board.rules.pitch)
-    if pressure.enabled(ctx):
+    coordinated = getattr(ctx, "_pricing37", False)
+    if not coordinated and pressure.enabled(ctx):
         total += sum(pressure.gate_pressure(ctx, conn, layer, cand.path.gates).values())
-    if opts.demand:
+    if not coordinated and opts.demand:
         total += params.w_d * demand_overflow(ctx, layer, conn, cand.path)
     if opts.lookahead:
         # A barrier on one layer can be bypassed on another: scale by layer availability (9.5).
@@ -163,7 +164,7 @@ def score(ctx: Context, conn: Connection, cand: Candidate) -> float:
 def demand_overflow(ctx: Context, layer: Layer, conn: Connection, path: GatePath) -> float:
     load, cap, demand = layer.state.load, layer.state.cap, layer.demand
     own = conn.demand_gates.get(layer.index, ()) if conn.wire_id in ctx.unrouted else ()
-    share = conn.weight / max(1, len(conn.layers))
+    share = pressure.demand_share(ctx, conn)
     total = 0.0
     for g in path.gates:
         over = load[g] + demand[g] - (share if g in own else 0.0) + conn.weight - cap[g]

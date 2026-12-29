@@ -32,7 +32,7 @@ def project(tmp_path, monkeypatch):
         session=session, other=other, python=python,
         address="http://127.0.0.1:4412", active=folder,
         folders=[folder, other, folder, "relative"],
-        states={"astra34_000011112222": "connected", "external": "disabled"},
+        states={"astra41_000011112222": "connected", "external": "disabled"},
         frames={}, writes=[], timeout=False, publish=True, drop_delete=False)
     monkeypatch.setattr(link, "cli_path", lambda: tmp_path / "mock.exe")
     monkeypatch.setattr(link, "channels", lambda root: fake.frames if root == session.root else {})
@@ -58,7 +58,7 @@ def project(tmp_path, monkeypatch):
                 data = {"location": {"directory": fake.active},
                         "data": [{"name": k, "status": {"status": v}} for k, v in fake.states.items()]}
             else:
-                assert re.fullmatch(r"/api/experimental/mcp/astra34_[a-f0-9]{12}", path.path)
+                assert re.fullmatch(r"/api/experimental/mcp/astra41_[a-f0-9]{12}", path.path)
                 name = path.path.rsplit("/", 1)[1]
                 if method == "PUT":
                     assert command[4] == "--data"
@@ -66,7 +66,7 @@ def project(tmp_path, monkeypatch):
                     fake.writes.append((method, name, config))
                     # Ownership must already be durable, even if the CLI times out.
                     record = json.loads(session.file.read_text(encoding="utf-8"))
-                    assert name == "astra34_" + record["id"]
+                    assert name == "astra41_" + record["id"]
                     if fake.timeout:
                         raise link.subprocess.TimeoutExpired(command, 105)
                     fake.states[name] = "connected"
@@ -196,3 +196,10 @@ def test_unconfirmed_delete_is_not_success(project):
         s.disconnect()
     assert s.inspect() == (record, "connected", row)
     assert [m for m, _, _ in project.writes] == ["PUT", "DELETE"]
+
+
+def test_36_link_and_feed_use_only_this_models_profile(tmp_path,monkeypatch):
+    from weaveengine.live_feed30 import location
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert location(tmp_path).parent == tmp_path / "Astra41" / "live"
+    assert link._storage(tmp_path, str(tmp_path)).parent == tmp_path / "Astra41" / "links41"

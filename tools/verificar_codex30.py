@@ -36,8 +36,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as f:
         for i in range(2,7):
             r=call(i,"mcpServerStatus/list",{})
             print("status",[(a.get("name"),len(a.get("tools",{}))) for a in r['data']])
-            astra=next((a for a in r["data"] if a.get("name")=="astra"), {})
-            if len(astra.get("tools",{}))==17 and {"guia","analisar_espaco_livre","diagnosticar_bloqueio",
+            astra=next((a for a in r["data"] if a.get("name")=="astra41"), {})
+            if len(astra.get("tools",{}))== 22 and {"guia","analisar_espaco_livre","diagnosticar_bloqueio",
                     "ajustar_parametros","rotear_ligacao"}.issubset(astra["tools"]):
                 print("OK • Codex conectado ao Astra via HTTP, guia presente",
                       [item["uri"] for item in astra.get("resources",[])])

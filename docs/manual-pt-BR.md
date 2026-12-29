@@ -1,4 +1,4 @@
-# Astra Router · Modelo 34
+# Astra Router · Modelo 41
 
 **Manual de operação** · Português (Brasil) · [English](manual-en.md) · [Instalação no Windows](../README.md)
 
@@ -59,6 +59,20 @@ A primeira meta de busca atingida encerra a fase. O motor também pode terminar 
 - **Acabamento final.** No EasyEDA, ative **Acabamento** e **Humanizar o traçado final**. Para ajustar curvas, paralelismo ou alinhamento de vias, consulte **Acabamento avançado**.
 
 Clique em **Salvar configuração do projeto**. O arquivo `.weaveengine.json` fica ao lado da entrada e pode incluir um identificador da placa. As configurações ficam bloqueadas durante a execução.
+
+### Modo completude
+
+Em **Configuração do roteamento → Metas e fases → Modo completude**, escolha como o Astra deve reagir quando o número de ligações validadas parar de crescer.
+
+- **Mediante solicitação** é o padrão. O Astra pergunta antes de trocar de modo. A busca continua enquanto houver estratégias. Se entrar uma ligação nova, a solicitação antiga perde a validade. Recusar ou fechar o aviso dispensa novas perguntas nessa execução. Ao esgotar as estratégias, o Astra aguarda no máximo 60 segundos ou o tempo que restar da busca.
+- **Automático** inicia a recuperação assim que a saturação for detectada, sem exigir confirmação.
+- **Tempo máximo no modo** começa em 30 minutos. Vale o menor entre esse limite e o tempo restante da busca. Se restarem oito minutos, a recuperação terá até oito minutos. Uma validação em andamento pode terminar depois desse limite. O orçamento da humanização continua separado.
+
+O Astra compara checkpoints elétricos validados. Ele exige pelo menos seis rodadas de uma mesma variante e cinco minutos sem ganho ou, em dez minutos, ganho de no máximo uma ligação. Também pode agir mais cedo se a busca esgotar suas estratégias. A troca exige pendências e tempo disponível antes de atingir a meta.
+
+Na busca por fases do EasyEDA, o Astra parte do melhor cobre aceito, concentra o trabalho em uma pendência de cada vez e preserva os contatos já validados. Cada ganho aprovado pelo DRC e pela verificação de conectividade é salvo como revisão local. Antes de conservar a humanização, o Astra confere novamente a conectividade. Se a revisão falhar, ele preserva o último resultado válido.
+
+A troca integrada exige uma sessão local que possa salvar checkpoints. Ela fica fora de estudos em lote, da otimização isolada, do modo que ignora áreas proibidas e da validação externa obrigatória de planos. Para iniciar uma recuperação por conta própria sobre uma revisão compatível, use **Recuperação intensiva** (Ctrl+Alt+R).
 
 ## 4. Acompanhar e interpretar o resultado
 

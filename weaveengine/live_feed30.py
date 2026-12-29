@@ -26,7 +26,7 @@ LIMIT = 64 * 1024 * 1024
 def location(root=ROOT):
     account = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share")
     tag = hashlib.sha256(os.path.normcase(str(Path(root).resolve())).encode()).hexdigest()[:16]
-    return account / "Astra34" / "live" / tag
+    return account / "Astra41" / "live" / tag
 
 
 def _safe(p):
@@ -239,7 +239,7 @@ class LiveFeed:
 
     @_best_effort
     def begin(self, method):
-        if self._state and method in {"open", "propose", "start", "finish", "save", "route_one", "space", "diagnose"}:
+        if self._state and method in {"open", "propose", "start", "finish", "save", "route_one", "space", "diagnose","start36"}:
             self._commit(busy=method, error="")
 
     @_best_effort
@@ -258,6 +258,13 @@ class LiveFeed:
         elif method == "discard":
             self._job = None
             self._reset("discarded")
+        elif method=="poll36" and "job36" not in result:
+            if ws.pending is not None:
+                self._candidate(ws.pending["checkpoint"],ws.active["checkpoint"],"proposal",False)
+            else:
+                self._reset("failed")
+        elif method in ("review36","picture36") and not self._state.get("busy"):
+            self._commit(note=method,error="")
         elif method in ("propose","finish","route_one") and ws.pending is not None:
             self._job = None
             self._candidate(ws.pending["checkpoint"], ws.active["checkpoint"], "proposal",
@@ -283,7 +290,7 @@ class LiveFeed:
         if method in ("start", "finish") and ws.job is None and ws.pending is None:
             self._job = None
             self._reset("failed")
-        elif method in ("open", "start", "finish", "propose", "save","discard","route_one","space","diagnose","configure"):
+        elif method in ("open", "start", "finish", "propose", "save","discard","route_one","space","diagnose","configure","poll36","start36"):
             self._commit(busy="", error=method)
 
     def _watching(self):

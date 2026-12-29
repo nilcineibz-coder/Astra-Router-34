@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
-PORT = 18734
+PORT = 18741
 URL = f"http://{HOST}:{PORT}/mcp"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -22,7 +22,7 @@ if str(ROOT / "deps_mcp30") not in sys.path:
 def read_token():
     """Windows DPAPI, current user only. The stored bytes are never a bearer token."""
     import win32crypt
-    path = Path(os.environ["LOCALAPPDATA"]) / "Astra34" / "mcp-http.dpapi"
+    path = Path(os.environ["LOCALAPPDATA"]) / "Astra41" / "mcp-http.dpapi"
     if not path.is_file():
         path.parent.mkdir(exist_ok=True, parents=True)
         raw = secrets.token_urlsafe(32).encode("ascii")
@@ -47,7 +47,7 @@ def proof(key, nonce):
 
 
 def stop_name(key, port=PORT):
-    return "Local\\Astra34-" + str(port) + "-" + proof(key, b"local-stop")[:24]
+    return "Local\\Astra41-" + str(port) + "-" + proof(key, b"local-stop")[:24]
 
 
 def probe(key, port=PORT):

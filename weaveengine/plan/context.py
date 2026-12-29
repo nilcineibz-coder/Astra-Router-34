@@ -11,6 +11,7 @@ import shapely
 from weaveengine import parallel
 from weaveengine.core_backend import backend
 from weaveengine.board import Board
+from weaveengine.plan import pressure
 from weaveengine.plan.mst import Groups, components, spanning_pairs
 from weaveengine.plan.path import locate
 from weaveengine.topo import kernel, sites
@@ -173,6 +174,9 @@ class Options:
     fanout_reach: float = 2.0
     local_rules: object = None
     regional_seconds: float = 0
+    gestao38: bool = False  # activated only under the shared RunControl
+    gestao39: bool = False  # local diagnostics and recovery in phased native searches
+    gestao40: bool = False  # recurrent local displacement, without relaxing the DRC
     post_commit_review: bool = False
     managed_recovery: bool = False
     regional_recovery: bool = False
@@ -201,6 +205,7 @@ class Options:
     fanout_prioritario: bool = False
     fluxo_residual: bool = False
     geometria_incremental: bool = False
+    coordenacao37: bool = False
     campo_congestionamento: bool = False
     relaxamento_regional: bool = False
     proteger_planos: bool = False
@@ -359,6 +364,7 @@ class Context:
 
     def _setup(self) -> None:
         """Phase 0: airwire paths and the demand map (9.2)."""
+        known = pressure.known_layers_only(self)
         for c in self.conns.values():
             for li in c.layers:
                 layer = self.layers[li]
@@ -371,9 +377,20 @@ class Context:
                     # use several layers spreads its demand over them.
                     r = route(pmap, layer.state, c.src, c.dst, self.params, congestion=False, weight=c.weight, net=c.net_id,
                               length_factor=self.board.layer_factor(c.net_id, li))
-                    c.demand_gates[li] = frozenset(r.gates) if r is not None else frozenset()
-                    for g in c.demand_gates[li]:
-                        layer.demand[g] += c.weight / len(c.layers)
+                    # Keep every allowed layer available to the actual search.
+                    # A failed probe only excludes it from the initial forecast.
+                    if r is not None or not known:
+                        c.demand_gates[li] = frozenset(r.gates) if r is not None else frozenset()
+            self._change_demand(c, 1.0)
+
+    def _change_demand(self, conn: Connection, sign: float) -> None:
+        if not conn.demand_gates:
+            return
+        share = sign * pressure.demand_share(self, conn)
+        for li, gates in conn.demand_gates.items():
+            demand = self.layers[li].demand
+            for g in gates:
+                demand[g] += share
 
     # -- bookkeeping shared by Phase 2 and 3 -------------------------------
     def _waiting(self, conn: Connection, waiting: bool) -> None:
@@ -382,11 +399,7 @@ class Context:
         (self.unrouted.add if waiting else self.unrouted.discard)(conn.wire_id)
         if getattr(self, "_flow", None) is not None:
             self._flow.waiting(conn.wire_id, waiting)
-        sign = 1.0 if waiting else -1.0
-        for li, gates in conn.demand_gates.items():
-            demand = self.layers[li].demand
-            for g in gates:
-                demand[g] += sign * conn.weight / len(conn.layers)
+        self._change_demand(conn, 1.0 if waiting else -1.0)
         for li, air in conn.airwire.items():
             index = self.layers[li].air_index
             for g in air.gates:

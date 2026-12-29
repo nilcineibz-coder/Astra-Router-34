@@ -111,7 +111,7 @@ class LinkDialog(QDialog):
         super().__init__(panel.host)
         self.panel, self.host = panel, panel.host
         self.interactive = self.host.interactive
-        self.setWindowTitle("Astra 34  ·  OpenCode")
+        self.setWindowTitle("Astra 41  ·  OpenCode")
         self.setMinimumWidth(590)
         self.resize(650, 340)
         body = QVBoxLayout(self)

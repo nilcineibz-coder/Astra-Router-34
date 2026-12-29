@@ -1,6 +1,6 @@
-# Como o Astra 34 roteia uma placa
+# Como o Astra 41 roteia uma placa
 
-Manual técnico para o operador e para assistentes conectados pelo MCP · Astra 30.5 · Edição de 26/12/2026 · Esquema `astra.guide.v1`
+Manual técnico para o operador e para assistentes conectados pelo MCP · Astra 41 · Esquema `astra.guide.v1`
 
 ## inicio · Primeira leitura
 
@@ -16,9 +16,17 @@ O Astra resolve três problemas diferentes. Primeiro escolhe por quais passagens
 
 **Para fechar uma ligação específica**, obtenha o `id` da pendência com `consultar(kind="pending", revision=...)`. Examine os obstáculos e o espaço da rede. Quando o operador autorizar a tentativa, chame `rotear_ligacao` com esse identificador. O capítulo `exemplos` mostra o procedimento com os quatro comandos introduzidos na versão 30.5.
 
+### Revisão da placa roteada no Modelo 41
+
+1. Confirme a PCB e a contagem inicial em `estado`. Leia `revisar_estetica`, `consultar` e `visualizar_placa` para localizar pendências e pontos de melhoria. Use `box=[xmin,ymin,xmax,ymax]` em mm, com Y para cima. Os índices de camada começam em zero. O PNG é uma referência visual. Valem a geometria, os identificadores e as regras da revisão atual.
+2. Para recuperar ligações autorizadas, use `recuperar_pendencias`. Sem lista de IDs o motor seleciona as tentativas. Limite de 1 a 100 em 1 a 900 s de busca. Mantenha `allow_move=false` salvo autorização para empurrar vizinhas. As regras do projeto continuam obrigatórias. `polish=true` acrescenta revisão GLOBAL de até cinco trilhas, com 15 s para buscar melhorias além do tempo de recuperação. A validação em andamento pode terminar depois do limite.
+3. Para acabamento independente use `otimizar_tracado`. Somente trilhas inteiramente contidas no recorte são elegíveis. Limites de 1 a 20 ajustes e 1 a 60 s. Preserve comprimentos especiais e sinais críticos. Se houver dúvida, peça ao operador que bloqueie essas trilhas antes da revisão.
+4. Aguarde `job36.done` com `acompanhar_revisao` na mesma sessão. Para interromper use `acao="parar"` e aguarde. Quando terminar, use `acao="concluir"` uma única vez. Sem proposta, explique o relatório e os bloqueios. Com proposta, compare os grupos elétricos, o DRC interno, vias e curvas. Chame `visualizar_placa` com o ID de `proposal` para ver a proposta. A parte amarela mostra alterações e a rosa mostra o cobre anterior.
+5. Aguarde autorização antes de `salvar_copia` ou `descartar`. A gravação cria outra revisão. Releia os IDs. Confirme o preenchimento dos planos e o DRC no EasyEDA. Os dados de cobre enviados ao cliente podem seguir para o provedor configurado pelo operador.
+
 ### Acompanhar no computador
 
-Na aba **IA ao vivo** do Astra 34, escolha a sessão pelo cliente, placa e identificador curto. O atalho **IA ao vivo - R201 - Astra 34.lnk** abre diretamente a aba. A janela acompanha as chamadas dos clientes conectados por MCP HTTP ou stdio. O operador conserva a placa principal e pode voltar a ela selecionando **Placa e progresso**.
+Na aba **IA ao vivo** do Astra 41, escolha a sessão pelo cliente, placa e identificador curto. A janela acompanha as chamadas dos clientes conectados por MCP HTTP ou stdio. O operador conserva a placa principal e pode voltar a ela selecionando **Placa e progresso**.
 
 - Depois de `abrir`, a aba mostra o checkpoint. Uma consulta informa a categoria lida. Ao simular, o operador pode clicar em **Localizar alteração** e alternar **Ver base** e **Ver atual** no mesmo enquadramento. A cor amarela marca o novo cobre e o rosa tracejado indica a posição anterior.
 - O operador pode mostrar pendências, ocultar camadas e ampliar o desenho. Durante a busca, a imagem topológica é provisória e pode mostrar conflitos. As ligações validadas têm contagem própria. A busca publica no máximo uma imagem por segundo enquanto a sessão está em exibição, dependendo dos eventos do motor.
@@ -41,6 +49,11 @@ As duas interfaces, HTTP e entrada/saída padrão, atendem o mesmo contrato. Os 
 | `ajustar_parametros` | revision, changes | Substitui os ajustes temporários de busca na sessão e devolve a revisão atualizada |
 | `rotear_ligacao` | revision, connection, [layer, seconds, strategy] | Tenta fechar uma pendência. Aceita também um lote pela estratégia `direct`. Devolve uma proposta ou o relatório da tentativa |
 | `exportar_json` | revision, [proposal, include_geometry] | Cria um arquivo local completo. Retorna caminho, tamanho, SHA-256 e contagens |
+| `visualizar_placa` | revision, [layer, box, net, pending, proposal] | PNG da base ou proposta. Confira as medidas numéricas antes de agir |
+| `revisar_estetica` | revision, [net, layer, box, limit, proposal] | Métricas e até 100 indicações ordenadas com wire, bounds e proteção |
+| `recuperar_pendencias` | revision, [connections, seconds, limit, allow_move, allow_vias, polish] | Inicia tentativas em uma cópia da revisão |
+| `otimizar_tracado` | revision, [wire, net, layer, box, seconds, limit] | Testa a simplificação de trilhas completas no escopo |
+| `acompanhar_revisao` | revision, [acao] | Consulta ou solicita a parada da revisão. Conclui o processamento e devolve a proposta, se houver |
 | `simular` | revision, actions | Testa o lote inteiro em cópia temporária. Retorna `proposal.id` e `proposal.summary` |
 | `descartar` | revision, proposal | Libera o rascunho indicado e mantém a revisão anterior |
 | `salvar_copia` | revision, proposal | Cria um projeto nativo, cópia editável e relatório. A sessão passa à nova revisão |
@@ -72,7 +85,6 @@ As medidas são em mm. Camadas e segmentos começam em zero. Leia o mapa em `ove
 
 Cada consulta retorna `items`, `total` e `next_offset`. O padrão MCP é 30 linhas, com limite de 1 a 200. Avance pelo valor retornado até `null`. Se houver `groups_omitted`, agrupe os pads pelo campo `group` dentro da rede. Confira indicadores de truncamento de pontos e contornos. Quando o operador pedir dados integrais, use `exportar_json` com geometria. Esse comando grava em disco.
 
-**Exemplo medido no checkpoint corrigido da R201.** O serviço leu 1.159 de 1.236 ligações, 93,77%, com 77 pendências e DRC interno aprovado. São 306 redes, 1.684 polilinhas e 768 vias. Essa leitura de referência não representa uma meta, uma regra para outras placas ou uma consulta ao vivo.
 
 Fontes em `weaveengine/execution.py` (`connection_counts`) e `weaveengine/mcp_inspect30.py` (`overview`, `query`, `_View`).
 
@@ -112,6 +124,10 @@ Um lote que falha é rejeitado. Se uma operação falhar, confira o índice em `
 Fontes em `weaveengine/mcp_edits30.py` (`_FIELDS`, `run_edits`) e `weaveengine/mcp_workspace30.py` (`Workspace`).
 
 ## busca · Ordem das ligações, tempo e retomada
+
+Na execução automática do Modelo 41, o tempo máximo de busca é compartilhado por todos os trabalhadores. Não há limite de rodadas. Conflitos recorrentes podem levar ao replanejamento de pequenos grupos. A reconexão usa o melhor checkpoint e ajusta os lotes conforme os ganhos que o controlador confirmar. Só depois da busca começa a humanização, com prazo próprio. O modo legado mantém a configuração anterior.
+
+No Modelo 41, a opção coordenacao37 ativa o planejamento local na seleção conjunta do EasyEDA. Os grupos iniciais com até seis ligações se expandem até doze conforme a disputa por saídas. Ao prever 85% de ocupação o portão passa a receber atenção especial. A prioridade se mantém até a previsão cair abaixo de 70%. A cada grupo o motor relê a ocupação real. Somente o cobre validado conta como conexão. A negociação usa as prioridades de grupo nas novas tentativas. Na retomada de um checkpoint não se refaz a seleção inicial.
 
 ### Tentar uma ligação ou um lote direto
 
@@ -216,6 +232,8 @@ Com `fluxo_residual` ativo no EasyEDA, até cinco alternativas distintas por lig
 O termo desconta o excesso já presente. P protege passagens indispensáveis entre as alternativas amostradas. Essa amostra limitada não prova que uma ligação é impossível. Veja `residual.rs` (`choices`, `distribute`, `Gate::price`).
 
 ## geometria · Geometria e acabamento
+
+A opção faixas37 compara atalhos coletivos em segmentos de 45 graus e retas ortogonais. Exige humanização de curvas e barramentos. Os testes locais, a preservação de conectividade e a auditoria global podem vetar as sugestões. Consulte humanization.master_passes, escala faixas37, para ver os grupos aceitos e testados.
 
 ### Como o Astra compara desenhos
 
@@ -327,4 +345,4 @@ Quando o pedido for salvar a proposta, use `salvar_copia` no lugar de `descartar
 
 Informe a placa e a revisão, o que foi observado, a hipótese principal, o que foi testado, a variação das ligações e as verificações ainda necessárias. Deixe claro se o resultado é uma simulação, uma cópia publicada ou uma observação da placa aberta.
 
-**Consulta por recurso.** O relatório integral está em `astra://guia/modelo30`. Os esquemas em JSON estão em `astra://guia/modelo30/comandos`. A ferramenta `guia` atende também clientes que oferecem somente chamadas de ferramentas.
+**Consulta por recurso.** O relatório integral está em `astra://guia/modelo41`. Os esquemas em JSON estão em `astra://guia/modelo41/comandos`. A ferramenta `guia` atende também clientes que oferecem somente chamadas de ferramentas.

@@ -12,7 +12,8 @@ from weaveengine.settings import DESCRIPTIONS, Settings, default_path
 
 def test_settings_round_trip_and_bad_files(tmp_path):
     path = str(tmp_path / "settings.json")
-    assert Settings.load(path) == Settings()                     # no file: the defaults
+    assert Settings.load(path) == Settings.new_project()
+    assert Settings.load(path).modo_completude == "ask"
     custom = Settings(workers=3, margin=0.02, teardrops=False, heuristic_weight=1.5, ignore_keepouts=True)
     custom.save(path)
     assert Settings.load(path) == custom
@@ -24,7 +25,12 @@ def test_settings_round_trip_and_bad_files(tmp_path):
     loaded = Settings.load(path)
     assert loaded.seed == 7 and loaded.margin == Settings().margin
     open(path, "w", encoding="utf-8").write("{ this is not json")
-    assert Settings.load(path) == Settings()
+    assert Settings.load(path) == Settings.new_project()
+    # Older saved projects must not inherit the opt-ins of a new file.
+    open(path, "w", encoding="utf-8").write("{}")
+    legacy = Settings.load(path)
+    assert not legacy.recuperacao_local and not legacy.reconexao_dinamica33
+    assert legacy.modo_completude == "ask"
     assert default_path().endswith("settings.json")
     # every setting has a label and a description for the editor
     assert set(DESCRIPTIONS) == set(vars(Settings()))

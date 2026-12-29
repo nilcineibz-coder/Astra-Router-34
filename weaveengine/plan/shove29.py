@@ -1,6 +1,6 @@
 """Bindings for the Model 29 Rust displacement solver and regional transactions."""
 from dataclasses import dataclass
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 from shapely import get_parts
 
 from weaveengine.board import drawn_width
@@ -46,6 +46,60 @@ def _unchanged_outside(area, before, after):
             area.covers(b.difference(a.buffer(1e-8))))
 
 
+def _guides40(guide, area, focus, pitch):
+    """Probe both sides of the actual bottleneck, not the whole board.
+
+    These are directional queries to the displacement solver. Only the
+    subsequent hard-cap route and full copper audit can accept an opening.
+    """
+    yield "route", guide
+    if focus is None or guide.length <= 1e-9:
+        return
+    offset = guide.project(Point(focus))
+    # A short tangent smooths tiny triangulation edges at the obstruction.
+    before = guide.interpolate(max(0., offset - 2 * pitch))
+    after = guide.interpolate(min(guide.length, offset + 2 * pitch))
+    length = before.distance(after)
+    if length < pitch:
+        return
+    dx = (after.y - before.y) * pitch / length
+    dy = (before.x - after.x) * pitch / length
+    for name, side in (("left", -1), ("right", 1)):
+        line = LineString([(point.x + side * dx, point.y + side * dy)
+                           for point in (before, after)])
+        if area.covers(line):
+            yield name, line
+
+
+def _changes40(ctx, target, guides, check, solve, via, recurring):
+    # Keep two proposals on the original guide, try each flank once,
+    # then fill unused slots with the original proposals. The downstream
+    # policy still caps actual regional reconstruction attempts.
+    seen = set()
+    pending = []
+    for name, line in guides:
+        check()
+        changes = solve(list(line.coords))
+        _emit(ctx, target, "planned", proposals=len(changes), with_via=via is not None,
+              stages=[kind for kind, _, _ in changes],
+              **({"guide40": name} if recurring else {}))
+        if not recurring:
+            yield from changes
+            return
+        taken = 0
+        for change in changes:
+            fingerprint = tuple((w, tuple(map(tuple, points))) for w, points in change[2])
+            if fingerprint in seen:
+                continue
+            seen.add(fingerprint)
+            if taken < (2 if name == "route" else 1):
+                taken += 1
+                yield change
+            else:
+                pending.append(change)
+    yield from pending
+
+
 def moves(ctx, base, target, guide, area, owners, layer, check, via=None):
     """Convert the exact live window to native rows. Never edit input polylines."""
     from weaveengine import _core
@@ -58,6 +112,11 @@ def moves(ctx, base, target, guide, area, owners, layer, check, via=None):
     fixed=fixed_fanout_ids(base,"stub") | locked_roots(ctx)
     for key in ("fanout_wires","local_necks","humanization_widths"):
         fixed.update(base.stats.get(key,()))
+    managed = getattr(ctx.options, "gestao40", False)
+    if managed:
+        fixed.update(base.stats.get("regional_wires", ()))
+        fixed.update(base.stats.get("manual_locks", ()))
+        fixed.update(int(w) for w, pins in base.stats.get("manual_pins", {}).items() if pins)
     old=getattr(ctx,"_shove29_origin",None)
     layers=[k for k in range(len(board.layers)) if (layer is None or layer==k)
             and board.can_route(target.net_id,k)]
@@ -112,11 +171,17 @@ def moves(ctx, base, target, guide, area, owners, layer, check, via=None):
             for li in sorted(relevant):
                 if item.on(li):
                     shapes.append((item.net_id,li,rules.apart(item.clearance),list(shape.exterior.coords)))
-    check()
-    changes=_core.shove29(lines,shapes,list(guide.coords),area.bounds,target.net_id,
-                          rules.drawn(target.net_id),rules.clearance,rules.pitch,layers,sorted(owners),driver)
-    _emit(ctx,target,"planned",proposals=len(changes),with_via=via is not None,
-          stages=[kind for kind,_,_ in changes])
+    def solve(coords):
+        return _core.shove29(lines, shapes, coords, area.bounds, target.net_id,
+                             rules.drawn(target.net_id), rules.clearance, rules.pitch,
+                             layers, sorted(owners), driver)
+
+    repeated = (managed and via is None and
+                getattr(ctx, "_repeats39", {}).get(target.wire_id, 0) >= 2)
+    hint = getattr(ctx, "_regional_hints", {}).get(target.wire_id)
+    focus = hint.point if repeated and hint and area.covers(Point(hint.point)) else None
+    changes = _changes40(ctx, target, _guides40(guide, area, focus, rules.pitch),
+                         check, solve, via, focus is not None)
     for kind,cost,rows in changes:
         check()
         shifted=frozenset(w for w,_ in rows)

@@ -269,8 +269,9 @@ def test_new_tab_saves_and_reloads_each_project(app, tmp_path, monkeypatch):
     write_dsn(demo_board(), b)
     window = MainWindow(global_path)
     window.interactive = False
-    assert window.main_tabs.count() == 4
-    assert window.main_tabs.tabText(3) == "Doações"
+    assert window.main_tabs.count() == 5
+    assert window.main_tabs.tabText(4) == "Doações"
+    assert window.main_tabs.tabText(3) == "Assistência"
     assert window.main_tabs.tabText(2) == "IA ao vivo"
     assert window.main_tabs.tabText(1) == "Configuração do roteamento"
     assert window.open(a)
@@ -492,18 +493,34 @@ def test_layer_cost_controls_follow_the_routing_layers(app, tmp_path):
     assert editor.settings().layer_cost == {}
     editor.close()
 
-def test_effective_config_matches_file_and_editor(app, tmp_path):
+@pytest.mark.parametrize("mode, additional_minutes, round_limit", [
+    ("phased", 0, None),
+    ("legacy", 30, 100),
+])
+def test_effective_config_matches_file_and_editor(app, tmp_path, mode, additional_minutes, round_limit):
     from weaveengine.session import effective_config
     path = str(tmp_path / "config.json")
-    editor = SettingsDialog(Settings(), path)
+    editor = SettingsDialog(Settings(execution_mode="legacy"), path)
     try:
+        # Older projects retain these values for a return to legacy mode.
+        # A phased run must neither stop early nor extend its shared deadline.
         editor.writers["negociacao_adicional_min"](30)
+        editor.writers["max_ripup_rounds"](100)
         editor.writers["fanout_plano_orfaos"](True)
+        editor.writers["execution_mode"](mode)
+        editor.writers["search_time_limit"](60)
+        editor.writers["optimization_time_limit"](20)
         current = editor.settings()
         current.save(path)
-        loaded = effective_config(Settings.load(path))
+        saved = Settings.load(path)
+        assert saved.execution_mode == mode
+        assert saved.negociacao_adicional_min == 30 and saved.max_ripup_rounds == 100
+        loaded = effective_config(saved)
         assert loaded == effective_config(current)
-        assert loaded["negotiation_minutes"] == 30
+        assert loaded["gestao38"] == (mode == "phased")
+        assert loaded["negotiation_minutes"] == additional_minutes
+        assert loaded["negotiation_round_limit"] == round_limit
+        assert (loaded["search_minutes"], loaded["optimization_minutes"]) == (60, 20)
         assert loaded["options"]["fanout_plano_orfaos"]
     finally:
         editor.deleteLater()

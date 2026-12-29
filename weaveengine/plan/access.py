@@ -26,9 +26,10 @@ def recover(base, groups, design, settings, control, audit, emit):
                       local_necks=dict(base.stats.get("local_necks", {})))
     old = set(item.polylines)
     pads = {p.pad_id:p for p in board.pads if not p.is_via}
+    by_work = getattr(settings, "execution_mode", "legacy") == "phased"
     until = started + 8
     def check():
-        if not control.can_search() or monotonic() > until:
+        if not control.can_search() or (not by_work and monotonic() > until):
             raise Expired
 
     isolated = {next(iter(g)) for n,parts in groups.items() if n in board.plane_nets and len(parts)>1
@@ -58,6 +59,7 @@ def recover(base, groups, design, settings, control, audit, emit):
             nominal = rules.drawn(net)
             contacts = {i:min(g) for g in parts for i in g}
             for layer in range(len(board.layers)):
+                check()
                 if not board.can_route(net,layer):
                     continue
                 floor = max(rules.escape_widths.get(net,nominal), policy.minimum_width(name,layer,0))

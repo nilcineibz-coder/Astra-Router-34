@@ -23,10 +23,12 @@ from weaveengine.filelock import FileLock
 from weaveengine.checkpoint_trace import trace
 from weaveengine.execution import verified_connectivity, connection_counts
 from weaveengine.plan.regional_policy import NegotiationTime
+from weaveengine.plan.review39 import ReviewQueue39
 from weaveengine.resources import ResourceLimit
 
 PROBE_SECONDS = 15.0  # how often memory is measured during a bounded search (``memprobe``)
 SyncManager.register("RegionalNegotiationTime", NegotiationTime)
+SyncManager.register("ReviewQueue39", ReviewQueue39)
 
 
 def _counts(result, groups=None):
@@ -92,7 +94,7 @@ class _Relay:
     def __call__(self, event):
         try:
             packet = ("event", pickle.dumps(event, protocol=5))
-            if event.get("type") in ("negotiation_round", "plane_fanout", "corridors28", "corridors_commit28", "drc_feedback34"):
+            if event.get("type") in ("negotiation_round", "plane_fanout", "coordination37", "management38", "replan38", "conflicts39", "corridors28", "corridors_commit28", "drc_feedback34"):
                 self.messages.put(packet)
             else:
                 self.messages.put_nowait(packet)
@@ -252,7 +254,9 @@ class SearchObserver:
             eligible.discard(selected[0])
         started = time.monotonic()
         pid = os.getpid()
-        until = min(started + regional.PAUSE_SECONDS, self.deadline or float("inf"))
+        until = self.deadline if self.deadline is not None else float("inf")
+        if not getattr(ctx.options, "gestao38", False):
+            until = min(started + regional.PAUSE_SECONDS, until)
         pause = (pid, until)
         token = ("regional_verdict", pid, ctx.rounds)
         runtime.commands["regional_pause"] = pause
@@ -291,7 +295,9 @@ class SearchObserver:
                 candidate.kept = _keep(ctx, outside, violations, wire_net, ctx.resume_maps)
                 candidate.stats["_regional_trial"] = token, groups, until
                 self.publish(candidate, until=until)
-                while time.monotonic() < until:
+                # Bound only a lost inter-process acknowledgement, not the search.
+                ack_until = min(until, time.monotonic() + regional.PAUSE_SECONDS)
+                while time.monotonic() < ack_until:
                     self.check()
                     verdict = runtime.commands.pop(token, None)
                     if verdict is not None:
@@ -459,7 +465,8 @@ class SearchObserver:
                     ctx._shove29_origin = shove29.origin(ctx)
             if getattr(ctx.options, "legalizar_antes_checkpoint", False):
                 try:
-                    audit["evicted"] = len(ripup.evict_overflow(ctx))
+                    audit["evicted"] = len(ripup.evict_overflow(ctx, **(
+                        {"audit39": audit} if getattr(ctx.options, "gestao39", False) else {})))
                 except ripup.UnresolvedOverflow as error:
                     # Discard this proposal only. The finally block restores the snapshot.
                     import traceback
@@ -496,11 +503,13 @@ class SearchObserver:
             # private checkpoint, then restore the live search exactly below.
             while violations:
                 self.check()
+                check39 = ({"lines39": lines, "audit39": audit}
+                           if getattr(ctx.options, "gestao39", False) else {})
                 if dynamic33:
                     connections = ripup.weighted_retirements(
-                        ctx, violations, trials33=trials33, generation33=self.checkpoints + 1)
+                        ctx, violations, trials33=trials33, generation33=self.checkpoints + 1, **check39)
                 elif weighted:
-                    connections = ripup.weighted_retirements(ctx, violations)
+                    connections = ripup.weighted_retirements(ctx, violations, **check39)
                 else:
                     wires = {max(v.wires) for v in violations if v.wires}
                     connections = {ripup._root(ctx, wire) for wire in wires if wire in ctx.conns}
@@ -684,6 +693,7 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
     """
     if not callable(validate):
         raise ValueError("A busca por metas exige um validador independente dos checkpoints")
+    saturation = getattr(control, "saturation41", None) if board.native_easyeda else None
     started = time.monotonic()
     baseline = resume.get("validated_result") if resume is not None else None
     best = copy.deepcopy(baseline) if baseline is not None else _empty(board)
@@ -708,6 +718,8 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
             contact_baselines[None] = (0, groups)
             if persist := getattr(events, "persist", None):
                 persist(best)
+            if saturation is not None:
+                saturation.checkpoint(best)
             if events is not None:
                 if cold.directory():
                     _checkpoint_memory(events, valid, total, dict(phase="baseline", variant=None, camadas=[]))
@@ -771,11 +783,21 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
         runtime = WorkerMemory(manager, working_folder)
         if board.native_easyeda and getattr(options, "regional_recovery", False):
             runtime.regional = manager.RegionalNegotiationTime()
+            if getattr(options, "gestao39", False) and getattr(options, "gestao38", False):
+                runtime.review39 = manager.ReviewQueue39()
         if best_key is not None:
             best_reference = baseline_reference = cold.save(best.summary(), "validated-baseline-", folder=working_folder)
             runtime.commands["baseline"] = str(best_reference.path)
+            if getattr(options, "gestao38", False):
+                runtime.commands["validated38"] = valid
             if getattr(runtime, "regional", None) is not None and best.kept is not None:
                 runtime.commands["fill_best"] = (valid, str(best_reference.path))
+                if baseline is not None and valid < total and hasattr(runtime, "review39"):
+                    # Ask for a single page before the first regular plateau.
+                    # No maps are loaded here. The portfolio elects the owner.
+                    runtime.review39.request(runtime.commands["fill_best"], None, 0)
+                    runtime.updates.append(dict(type="review39", action="resume_requested",
+                                                baseline_valid=valid))
         if control.can_search():
             messages = manager.Queue(maxsize=2)
             fd, lock_path = tempfile.mkstemp(prefix="weave-checkpoint-", suffix=".lock")
@@ -794,6 +816,10 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                 control.stop_search("memory_safety")
                 control.finish_optimization("memory_safety")
                 break
+            # Do not call stop_search here. It would start the finish clock
+            # before the workers have stopped or intensive recovery has run.
+            if saturation is not None and saturation.poll():
+                break
             try:
                 kind, payload = messages.get(timeout=.05)
             except queue.Empty:
@@ -807,6 +833,8 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
             elif kind == "candidate":
                 trial = None
                 fill_trial = None
+                batch38 = None
+                review_ticket39 = None
                 fill_gain = 0
                 trial_accepted = False
                 trial_gain = 0
@@ -818,6 +846,8 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                     else:
                         candidate = pickle.loads(payload)
                     validation_started = time.monotonic()
+                    batch38 = candidate.stats.pop("_batch38", None)
+                    review_ticket39 = candidate.stats.pop("_review39", None)
                     audit = candidate.stats.pop("_sanitation", None) or dict(
                         type="checkpoint_sanitation", variant=candidate.stats.get("search_variant"),
                         round=candidate.stats.get("ripup_rounds"), phase="external_candidate",
@@ -857,7 +887,16 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                     if candidate.stats.get("regional_patches"):
                         from weaveengine.plan.signal_bridge import retained_contacts
                         from weaveengine.plan.regional import plane_witnesses_match
-                        if not retained_contacts(candidate, groups) or not plane_witnesses_match(candidate, groups):
+                        signals_ok = retained_contacts(candidate, groups)
+                        planes_ok = plane_witnesses_match(candidate, groups)
+                        if not signals_ok or not planes_ok:
+                            if getattr(options, "gestao39", False):
+                                from weaveengine.plan.signal_bridge import _pairs
+                                missing = [(n, a, b) for n, a, b in _pairs(candidate.stats["regional_patches"])
+                                           if not any(a in group and b in group for group in groups.get(n, ()))]
+                                audit["lost_contacts39"] = len(missing)
+                                audit["lost_pairs39"] = missing[:16]
+                                audit["plane_contacts_ok39"] = planes_ok
                             audit["decision"] = "regional_contacts"
                             continue
                     if "_rescue33" in candidate.stats:
@@ -970,6 +1009,8 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                         audit["decision"] = "outside_budget"
                         break
                     best_key = key
+                    if getattr(options, "gestao38", False):
+                        runtime.commands["validated38"] = valid
                     if persist := getattr(events, "persist", None):
                         persist(candidate)
                     old_best = best_reference
@@ -982,6 +1023,8 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                         remove_unless_retained(old_best)
                     accepted += 1
                     audit.update(retained=True, decision="retained")
+                    if saturation is not None:
+                        saturation.checkpoint(candidate)
                     if events is not None:
                         snapshot = candidate.summary()
                         if "_finish_gates" in snapshot.stats:
@@ -992,6 +1035,15 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                             _checkpoint_memory(events, valid, total, candidate.stats.get("checkpoint_memory"))
                         events({"type": "checkpoint", "result": snapshot, "valid": valid, "total": total})
                 finally:
+                    if batch38 is not None:
+                        if review_ticket39 is not None:
+                            from weaveengine.plan import review39
+                            retained = bool(audit and audit.get("retained"))
+                            review39.finish(runtime, review_ticket39,
+                                            "retained" if retained else "rejected",
+                                            retry=bool(audit and audit.get("decision") == "superseded_checkpoint"),
+                                            gain=fill_gain if retained else 0)
+                        runtime.commands[("ack38", batch38)] = fill_gain if audit and audit.get("retained") else 0
                     if audit is not None and events is not None:
                         audit.setdefault("validation_seconds", time.monotonic() - validation_started)
                         events(audit)
@@ -1011,6 +1063,8 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                         acknowledgement.set()
             elif kind == "event":
                 event = pickle.loads(payload)
+                if saturation is not None:
+                    saturation.observe(event)
                 if events is not None:
                     events(event)
                 if progress is not None and event.get("type") == "progress":
@@ -1066,6 +1120,8 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                 finally:
                     manager.shutdown()
         finally:
+            if saturation is not None and control.stage != "search":
+                saturation.dismiss()
             if lock_path:
                 try:
                     os.remove(lock_path)

@@ -47,14 +47,17 @@ def propose(ctx, base, trials, check, deadline, metrics):
     check()
     start = monotonic()
     mem = resources.memory_info()
+    by_work = getattr(ctx.options, "gestao38", False)
+    remaining = (deadline - start) if deadline is not None else float("inf")
+    # Use Rust's task and RAM bounds. Only legacy searches budget seconds per repair.
     selected, seconds = rescue_queue33(
-        trials, (deadline - start) if deadline is not None else float("inf"),
+        trials, float("inf") if by_work else remaining,
         mem.used_fraction or 0., mem.commit / mem.commit_limit if mem.commit_limit else 0.,
         mem.available)
-    metrics.update(selected=selected, attempted=0, seconds=seconds)
+    metrics.update(selected=selected, attempted=0, seconds=None if by_work else seconds)
     if not selected:
         return None
-    until = start + seconds
+    until = start + (remaining if by_work else seconds)
 
     def within():
         check()

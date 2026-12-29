@@ -1,4 +1,4 @@
-"""Astra 34 · Local Windows MCP service controls. Nothing is installed at system startup."""
+"""Astra 41 · Local Windows MCP service controls. Nothing is installed at system startup."""
 import argparse
 import os
 from pathlib import Path
@@ -24,7 +24,7 @@ def ensure_running():
         except OSError:
             if probe(key):
                 return
-            raise RuntimeError("A porta 18734 está ocupada e o Astra não pôde ser confirmado.") from None
+            raise RuntimeError("A porta 18741 está ocupada e o Astra não pôde ser confirmado.") from None
     with (ROOT / "_migracao" / "servidor_http30.log").open("ab") as err:
         p = subprocess.Popen([str(ROOT / ".venv/Scripts/python.exe"), "-I", "-B", "-X", "utf8",
                               str(ROOT / "astra_http30.py")], cwd=ROOT, stdin=subprocess.DEVNULL,
@@ -69,9 +69,9 @@ def executable(kind):
 
 
 def codex_args():
-    return ["-c", 'mcp_servers.astra.url="' + URL + '"', "-c",
-            'mcp_servers.astra.bearer_token_env_var="ASTRA_MCP_TOKEN"',
-            "-c", "mcp_servers.astra.tool_timeout_sec=900"]
+    return ["-c", 'mcp_servers.astra41.url="' + URL + '"', "-c",
+            'mcp_servers.astra41.bearer_token_env_var="ASTRA_MCP_TOKEN"',
+            "-c", "mcp_servers.astra41.tool_timeout_sec=900"]
 
 
 def launch(kind):
@@ -82,7 +82,7 @@ def launch(kind):
     env = {**os.environ, "ASTRA_MCP_TOKEN": read_token()}
     for name in ("NO_PROXY", "no_proxy"):
         env[name] = (os.environ.get(name, "") + ",127.0.0.1,localhost").strip(",")
-    args = codex_args() if kind == "codex" else ["--mcp-config", str(ROOT / "claude-astra34.json")]
+    args = codex_args() if kind == "codex" else ["--mcp-config", str(ROOT / "claude-astra41.json")]
     subprocess.Popen([exe, *args], cwd=ROOT / "Clientes MCP", env=env,
                      creationflags=subprocess.CREATE_NEW_CONSOLE)
 
@@ -93,7 +93,7 @@ def panel():
     import threading
     import queue
     w = tk.Tk()
-    w.title("Astra 34   |   Servidor MCP")
+    w.title("Astra 41   |   Servidor MCP")
     w.configure(bg="#f3f6fa")
     w.resizable(False, False)
     navy = "#10243d"
@@ -101,7 +101,7 @@ def panel():
     key = read_token()
     head = tk.Frame(w, bg=navy, padx=24, pady=18)
     head.pack(fill="x")
-    tk.Label(head, text="ASTRA  30     /     CONEXÕES LOCAIS", bg=navy, fg="#85ddfe",
+    tk.Label(head, text="ASTRA  41     /     CONEXÕES LOCAIS", bg=navy, fg="#85ddfe",
              font=("Segoe UI", 10, "bold")).pack(anchor="w")
     status = tk.Label(head, font=("Segoe UI", 17, "bold"), bg=navy, fg="white")
     status.pack(anchor="w", pady=(5,0))
@@ -205,7 +205,7 @@ if __name__ == "__main__":
         message = str(e) if isinstance(e, RuntimeError) else "Falha local (" + type(e).__name__ + ")"
         if sys.stderr is None:
             import tkinter.messagebox
-            tkinter.messagebox.showerror("Astra 34", message)
+            tkinter.messagebox.showerror("Astra 41", message)
         else:
             print(message, file=sys.stderr)
         sys.exit(1)

@@ -1,4 +1,4 @@
-# Astra 34 | IA ao vivo e OpenCode
+# Astra 41 | IA ao vivo e OpenCode
 
 ## Ver a placa
 
@@ -14,7 +14,7 @@ Use a roda do mouse para ampliar e o botão direito para deslocar. É possível 
 4. Clique em **Conectar** ou **Reconectar**. O Astra valida, cria uma cópia e aguarda o OpenCode confirmar a leitura. A operação pode levar alguns minutos em placas grandes.
 5. Na conversa do OpenCode dessa pasta, experimente o pedido abaixo.
 
-> Use o Astra 34. Consulte a ferramenta estado da placa já aberta. Informe as ligações válidas, pendências e vias. Apenas consulte, sem fazer alterações.
+> Use o Astra 41. Consulte a ferramenta estado da placa já aberta. Informe as ligações válidas, pendências e vias. Apenas consulte, sem fazer alterações.
 
 O seletor superior alterna entre a placa local e as sessões. Propostas ficam separadas da placa local. **Ver base** permite comparar o desenho e **Localizar alteração** enquadra as mudanças. Em amarelo aparece o traçado proposto e em rosa tracejado, o trecho anterior. Ao terminar a sessão, a última imagem já recebida continua na aba enquanto a janela estiver aberta.
 

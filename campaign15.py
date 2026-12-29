@@ -5,7 +5,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE/'.deps15'))
 EXE = str(HERE/'study15.exe')
-BASE = Path('D:/Astra_Estudos29')
+BASE = HERE / 'Estudos'
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
@@ -320,14 +320,14 @@ def panel(root):
     import tkinter as tk
     from tkinter import ttk
     win=tk.Tk()
-    win.title("Astra 29    |    Experimentos de roteamento")
+    win.title("Astra 41    |    Experimentos de roteamento")
     win.geometry("970x610")
     win.configure(bg="#102337")
     def label(font,color):
         w=tk.Label(win,font=("Segoe UI",font,"bold"),bg="#102337",fg=color,anchor='w')
         w.pack(fill='x',padx=24,pady=5)
         return w
-    label(13,'#90d7ed').configure(text="ASTRA  29     /     OTIMIZAÇÃO AUTÔNOMA      •      "+root.name)
+    label(13,'#90d7ed').configure(text="ASTRA  41     /     OTIMIZAÇÃO AUTÔNOMA      •      "+root.name)
     headline=label(22,'#ffffff')
     details=label(11,'#bbd0e2')
     progress=ttk.Progressbar(win,maximum=100)

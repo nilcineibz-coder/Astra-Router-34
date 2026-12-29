@@ -8,6 +8,7 @@ use numpy::{
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 
 mod shove29;
+mod intensive40;
 mod dynamic33;
 mod guide33;
 mod manual30;
@@ -271,6 +272,7 @@ fn update(
 #[pymodule]
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     space30::register(module)?;
+    module.add_function(wrap_pyfunction!(intensive40::channel40, module)?)?;
     module.add_function(wrap_pyfunction!(regions::region_policy, module)?)?;
     module.add_function(wrap_pyfunction!(regions::region_width_ok, module)?)?;
     module.add_function(wrap_pyfunction!(taper_review::suspect_tapers, module)?)?;
@@ -376,6 +378,12 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(sites::write_triangle, module)?)?;
     module.add_function(wrap_pyfunction!(sites::write_edge, module)?)?;
     module.add_class::<frozen::FrozenMap>()?;
+    module.add_class::<coordinate37::Coordinator37>()?;
+    module.add_class::<management38::Management38>()?;
+    module.add_class::<regional39::ConflictHistory39>()?;
+    module.add_function(wrap_pyfunction!(surface39::surface_pairs39, module)?)?;
+    module.add_function(wrap_pyfunction!(surface39::surface_paths39, module)?)?;
+    module.add_function(wrap_pyfunction!(dependencies39::dependency_risk39, module)?)?;
     module.add_class::<grid::Grid>()?;
     module.add_class::<topology::Topology>()?;
     module.add_class::<topology::TopologyMark>()?;
@@ -387,6 +395,11 @@ mod adaptive;
 mod reconnect;
 mod congestion;
 mod recovery;
+mod coordinate37;
+mod management38;
+mod regional39;
+mod dependencies39;
+mod surface39;
 mod negotiation;
 mod pricing;
 mod plane_fanout;

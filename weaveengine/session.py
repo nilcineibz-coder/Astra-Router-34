@@ -83,7 +83,10 @@ def route_design(dsn_path, settings, *, events=None, resume=None, deadline=None,
         result = output[0]
         from weaveengine.saved_checkpoint import publisher
         persist = publisher()
-        saved_for_gui = persist and persist(output[1], result, output[2], final=True)
+        # Intensive edits live in a separate revision. The automatic journal
+        # must keep describing the last topology that actually produced it.
+        saved_for_gui = (persist and not result.stats.get("manual30")
+                         and persist(output[1], result, output[2], final=True))
         if folder:
             if not saved_for_gui:
                 cold.detach(result.kept)
@@ -112,6 +115,9 @@ def route_design(dsn_path, settings, *, events=None, resume=None, deadline=None,
 
 def _router_options(design, settings):
     options = settings.options()
+    options.gestao38 = settings.execution_mode == "phased"
+    options.gestao39 = options.gestao38 and bool(design.board.native_easyeda)
+    options.gestao40 = options.gestao39
     if not design.board.native_easyeda or len(design.board.layers) < 2:
         options.balanceamento_camadas = False
     if design.board.native_easyeda:
@@ -125,7 +131,7 @@ def _router_options(design, settings):
             options.regional_recovery = True
             options.managed_recovery = True
             options.post_commit_review = settings.fanout_prioritario
-            options.regional_seconds = 60 * settings.negociacao_adicional_min
+            options.regional_seconds = 0  # all search operations share the same RunControl
             options.regional_same_rounds = settings.negociacao_mesmo_bloqueio
             options.regional_changed_rounds = settings.negociacao_bloqueios_diferentes
         if (settings.acabamento and settings.humanizacao and settings.execution_mode == "phased"
@@ -246,8 +252,13 @@ def effective_config(settings):
     return dict(type="effective_config", routing_mode=settings.routing_mode,
               astra34_stage=os.environ.get("ASTRA34_STAGE", "full"),
               fanout_reach=settings.fanout_reach, repulsao_isencao_mm=radius,
-              negotiation_minutes=settings.negociacao_adicional_min,
+              gestao38=settings.execution_mode == "phased",
+              gestao39=settings.execution_mode == "phased" and settings.core_backend in ("rust", "python"),
+              gestao40=settings.execution_mode == "phased" and settings.core_backend in ("rust", "python"),
+              negotiation_round_limit=None if settings.execution_mode == "phased" else settings.max_ripup_rounds,
+              negotiation_minutes=0 if settings.execution_mode == "phased" else settings.negociacao_adicional_min,
               search_minutes=settings.search_time_limit, optimization_minutes=settings.optimization_time_limit,
+              modo_completude=settings.modo_completude, completude_minutos=settings.completude_minutos,
               workers=settings.workers, backend=settings.core_backend, seed=settings.seed,
               variants=[dict(index=i, pres_growth=p[1]) for i, p in enumerate(VARIANTS[:settings.workers])],
               options={k:v for k,v in vars(settings).items() if type(v) is bool or k.startswith("repulsao_")
@@ -325,9 +336,21 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
     selected = None
     attempts = []
     native_failures = []
+    saturation = completion = None
+    # Only a desktop job owns a local, restorable checkpoint. Batch callers
+    # must never wait for someone to answer a dialog.
+    reply = getattr(events, "reply41", None)
+    if (not organize and persist and getattr(dsn_path, "uid", None)
+            and not getattr(dsn_path, "redo", False) and not getattr(dsn_path, "study_folder", None)
+            and not settings.ignore_keepouts and not settings.native_plane_validation
+            and (settings.modo_completude == "auto" or reply is not None)):
+        from weaveengine.saturation41 import Saturation41
+        saturation = Saturation41(control, emit, settings.modo_completude, settings.completude_minutos, reply)
+        control.saturation41 = saturation
     allow_retry = _global_dfm_retry(dsn_path, settings, resume)
     for relaxed in ([bool(resume.get("relaxed", False))] if resume is not None else ([False, True] if allow_retry else [False])):
-        if relaxed and selected is not None and (not control.can_search() or selected[0].complete):
+        if relaxed and selected is not None and (not control.can_search() or selected[0].complete
+                                                  or (saturation and saturation.requested)):
             break
         design = _read_design(read_dsn, dsn_path, settings)
         want_clearance, want_edge, notes = settings.apply_rules(design, dsn_path, relaxed=relaxed)
@@ -432,6 +455,7 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
 
     result, design, want, acceptable, native = selected
     if (not organize and acceptable and native is None and result.board.native_easyeda and result.kept
+            and not (saturation and saturation.requested)
             and settings.recuperacao_local and not result.stats.get("memory_safety") and control.can_search()):
         from weaveengine.plan.harmonic import sweep
         def audit_bridge(item):
@@ -441,13 +465,32 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
         emit(dict(type="note", text="Modelo 11 — recuperação por campo harmônico e gradiente."))
         result = sweep(result, _router_options(design, settings), settings.cost_overrides(design.board.layers),
                        control, audit_bridge, routing_event, getattr(routing_event,"persist",None), retry=True)
-    control.stop_search("geometry_only" if organize else "exhausted")
+    if saturation:
+        try:
+            if (acceptable and native is None and result.board.native_easyeda and control.can_search()
+                    and saturation.exhausted(result) and control.can_search()):
+                from weaveengine.completion_run41 import CompletionRun
+                completion = CompletionRun(dsn_path, settings, control, emit)
+                emit({"type": "board", "design": design})
+                result = completion.run(result, design, want)
+        finally:
+            saturation.dismiss()
+            control.saturation41 = None
+    control.refresh()
+    control.stop_search("geometry_only" if organize else "completion41" if completion else "exhausted")
     if (acceptable and result.board.native_easyeda and settings.acabamento and settings.humanizacao
             and native is None and not result.stats.get("memory_safety")):
+        if completion and completion.gained:
+            completion.prepare_finish(result, design)
         _ensure_finish_gates(result, design, settings, control, emit)
     resume_state = result.kept
     if resume_state is not None and result.stats.get("_finish_gates"):
         resume_state = dict(resume_state, geometry_gates=result.stats["_finish_gates"])
+    if acceptable and getattr(settings, "faixas37", False):
+        summary37 = {k: result.stats.get(k) for k in ("routed", "connections", "length", "algorithm_work")}
+        summary37.update(vias=len(result.vias), violations=len(result.violations))
+        result.stats["baseline37"] = summary37
+        emit(dict(type="before_humanization37", **summary37))
     resume_baseline = resume_state["validated_result"].summary() if organize else result.summary()
     resume_baseline.kept = None
     emit({"type": "board", "design": design})
@@ -482,7 +525,7 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
         from weaveengine.realize.humanize import humanize_result
         # The Rust finish accepts only identical terminal partitions. The
         # progress callback needs the unchanged counts, not a second repour.
-        result = humanize_result(result, design, settings, want, control, validate_optimized, phase, emit, reconstruct=True)
+        result = humanize_result(result, design, settings, want, control, validate_optimized, phase, emit, reconstruct=True, gestao38=not organize)
     elif acceptable:
         local = None
         if result.board.native_easyeda and settings.acabamento and native is None and control.can_optimize():
@@ -513,6 +556,10 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
         from weaveengine.realize.safe_teardrops import decorate
         result = decorate(result, settings, want, lambda item: assess_result(design, item, settings, want))
         dfm = result.stats["dfm"]
+    if completion and completion.gained:
+        result = completion.finalize(result, design, want)
+        dfm = result.stats.get("dfm")
+        final_accepted = result.stats["final_accepted"]
     if organize:
         if not final_accepted or verified_connectivity(result) != verified_connectivity(resume_baseline):
             raise ValueError("A organização não passou na validação final. Checkpoint anterior preservado.")
@@ -657,7 +704,8 @@ def _export_memory_checkpoint(source, result, design, want, *, settings):
     return str(output)
 
 
-def _work(dsn_path: str, settings: Settings, events, resume=None, cancel_event=None, checkpoint_owner=None) -> None:
+def _work(dsn_path: str, settings: Settings, events, resume=None, cancel_event=None, checkpoint_owner=None,
+          reply41=None) -> None:
     """Body of the routing process. ``resume``: the ``kept`` of an earlier result to go on from."""
     try:
         if hasattr(os, "setsid"):
@@ -684,7 +732,8 @@ def _work(dsn_path: str, settings: Settings, events, resume=None, cancel_event=N
                 if event["type"] in ("effective_config", "plane_fanout", "negotiation_round", "variant_memory", "repulsion_field", "harmonic",
                                       "corridors28", "corridors_commit28", "shove29", "regional_recovery", "drc_feedback34",
                                       "checkpoint_sanitation", "negotiation_rebound", "physical_repair", "finish_geometry",
-                                      "humanization_batch", "worker_error", "execution", "search_operation"):
+                                      "coordination37", "management38", "replan38", "conflicts39", "review39", "before_humanization37", "master", "schedule25",
+                                      "humanization_batch", "worker_error", "execution", "search_operation", "completion41"):
                     log.write(json.dumps(event, default=str, ensure_ascii=False) + "\n")
                     log.flush()
                 if event["type"] == "negotiation_round":
@@ -694,6 +743,7 @@ def _work(dsn_path: str, settings: Settings, events, resume=None, cancel_event=N
                                      event.get("frac_comprimento_estradas", ""), event.get("repulsao_media", "")))
                     rounds.flush()
                 events.put(event)
+            publish.reply41 = reply41
             result, design, want = route_design(dsn_path, settings, events=publish, resume=resume,
                                                deadline=deadline, cancel_event=cancel_event)
         summary = result.summary()
@@ -720,12 +770,23 @@ class Job:
         # helper thread, and events from the router's forked workers get lost.)
         self._events = self._ctx.SimpleQueue()
         self._cancel_requested = self._ctx.Event()
+        self._reply41 = None
         self._process = None
         self.finished = False
 
+    def enable_questions(self):
+        if self.settings.modo_completude == "ask":
+            self._reply41 = self._ctx.Value("i", 0)
+
+    def answer_completion(self, token, accepted):
+        if self._reply41 is not None and not self.finished and not self._cancel_requested.is_set():
+            with self._reply41.get_lock():
+                self._reply41.value = token if accepted else -token
+
     def start(self) -> None:
         self._process = self._ctx.Process(target=_work, args=(self.dsn_path, self.settings, self._events, self.resume,
-                                                             self._cancel_requested, self.checkpoint_owner), daemon=False)
+                                                             self._cancel_requested, self.checkpoint_owner,
+                                                             self._reply41), daemon=False)
         self._process.start()
 
     def poll(self, limit: int = 200) -> list[dict]:

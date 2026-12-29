@@ -10,7 +10,7 @@ def wait_for(parent, message, task):
     if not getattr(parent, "interactive", True):
         return task()
     popup = QProgressDialog(message, "", 0, 0, parent)
-    popup.setWindowTitle("Astra 34")
+    popup.setWindowTitle("Astra 41")
     popup.setMinimumDuration(0)
     popup.setCancelButton(None)
     popup.setWindowModality(Qt.ApplicationModal)
@@ -73,7 +73,7 @@ class ManualHost:
             src, snapshot = self.dsn_path, self._ses_checkpoint
             info = wait_for(self, "Verificando a cópia para o catálogo local do OpenCode…",
                             lambda: Workspace(root).offer(src, snapshot))
-            message = ("Cópia disponível no catálogo MCP da versão 33. "
+            message = ("Cópia disponível no catálogo MCP da versão 37. "
                        "Use este identificador com a ferramenta abrir.\n\n" + info["board"])
             self.say(message)
             if self.interactive:
@@ -104,6 +104,9 @@ class ManualHost:
             QMessageBox.warning(self, "Controle manual", message)
 
     def control_manual(self):
+        # A navigation request belongs to the current revision only. Never
+        # replay it when a later manual session opens another board.
+        focus = self.__dict__.pop("_manual_focus36", None)
         if (self._editing or self._route_close_pending or self.native_job is not None
                 or not getattr(self.dsn_path, "uid", None)):
             return
@@ -177,6 +180,8 @@ class ManualHost:
                               f" · {stats['vias']} vias · refaça os planos e o DRC no EasyEDA.")
 
             dialog = ManualDialog(editor, self, check)
+            if focus:
+                dialog.request_focus36(focus)
             if (dialog.exec() != QDialog.Accepted or latest is None or not editor.dirty
                     or validated_revision != editor.revision):
                 return

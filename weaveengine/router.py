@@ -795,7 +795,14 @@ def _route_once(ctx: Context, drc_rounds: int, drop_violators: bool, resumed: bo
         selection: dict[int, int] = {}
         ctx.report("candidates")
         if opts.global_selection:
-            cands = cand_mod.generate_all(ctx)
+            # The native planner prices future occupancy over distinct paths.
+            # Suppress legacy forecast additions only while building this set.
+            from weaveengine.plan.coordinator37 import enabled as use_groups
+            ctx._pricing37 = use_groups(ctx)
+            try:
+                cands = cand_mod.generate_all(ctx)
+            finally:
+                del ctx._pricing37
         if forecast:
             residual.prepare(ctx, cands if opts.global_selection else None)
         if opts.global_selection:
@@ -806,7 +813,12 @@ def _route_once(ctx: Context, drc_rounds: int, drop_violators: bool, resumed: bo
             from weaveengine.plan.escape import prepare
             prepare(ctx)
         ctx.probe_cands = cands  # (only for measuring memory: ``memprobe``)
-        commit_all(ctx, cands, selection)
+        try:
+            commit_all(ctx, cands, selection)
+        finally:
+            # Keep group IDs for negotiation, release all candidate and conflict tables.
+            if hasattr(ctx, "_coordinator37"):
+                del ctx._coordinator37
         if hasattr(ctx, "_buses28"):
             from weaveengine.plan.buses28 import finish
             finish(ctx)
@@ -821,7 +833,7 @@ def _route_once(ctx: Context, drc_rounds: int, drop_violators: bool, resumed: bo
         residual.prepare(ctx, None)
     # Phase 3: negotiated rip-up and reroute. (Going on from a routing: as many rounds again, at the most.)
     if opts.ripup:
-        negotiate(ctx, ctx.rounds + ctx.params.max_rounds if resumed else None)
+        negotiate(ctx, ctx.rounds + ctx.params.max_rounds if resumed and not opts.gestao38 else None)
     # Phase 4: topology refinement, what still fits, and vias where a trace would do.
     settle(ctx, vias=True)
 
@@ -838,7 +850,7 @@ def _route_once(ctx: Context, drc_rounds: int, drop_violators: bool, resumed: bo
         ctx.report("design-rule repair", fix, drc_rounds)
         disturbed = True
         if opts.ripup and not ctx.late():
-            negotiate(ctx, max_rounds=ctx.rounds + 5)
+            negotiate(ctx, max_rounds=None if opts.gestao38 else ctx.rounds + 5)
         legalise(ctx)
         lines, violations, wire_net = _realize(ctx)
     # Whatever still violates is not a routed connection: drop it.

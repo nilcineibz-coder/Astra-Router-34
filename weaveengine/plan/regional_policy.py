@@ -69,8 +69,17 @@ class Stalls:
     def __init__(self):
         self.rows = {}
         self.validated = set()
-        self.tried = {}
+        self._tried = {}
+        self._push_tried = {}
+        self.early40 = set()
+        self._last_push = 0
         self.rounds = 0
+
+    @property
+    def tried(self):
+        # An early shove on unchanged copper must not mask a later full
+        # recovery (which can also reroute, change layers and retry fanout).
+        return self._push_tried if self.early40 else self._tried
 
     @staticmethod
     def _point(ctx, wire):
@@ -83,6 +92,11 @@ class Stalls:
 
     def step(self, ctx, validated):
         self.rounds += 1
+        self.due39 = set()
+        self.early40.clear()
+        if getattr(getattr(ctx, "options", None), "gestao39", False):
+            from weaveengine.plan.conflicts39 import targets
+            self.due39 = targets(ctx)
         gains = [self._point(ctx, w) for w in validated - self.validated if w in ctx.conns]
         self.validated = validated
         pending = {}
@@ -92,16 +106,35 @@ class Stalls:
             old, same, total = self.rows.get(w, (signature, 0, 0))
             if gains and any(dist(p, self._point(ctx, w)) <= FOCUS_RADIUS for p in gains):
                 same, total = 0, 0
+                self.due39.discard(w)
             else:
                 same, total = (same + 1 if old == signature else 1), total + 1
             pending[w] = signature, same, total
         self.rows = pending
+        opts = getattr(ctx, "options", None)
+        if (getattr(opts, "gestao40", False) and opts.regional_recovery
+                and opts.geometria_incremental and ctx.board.native_easyeda
+                and self.rounds - self._last_push >= 2 and not self.due(opts)):
+            # The checkpoint observer consults due() *before* the next
+            # rip-up. Only request a short push there if no normal recovery
+            # is pending. Require a recent observation, not just an old hint.
+            repeat = getattr(ctx, "_repeats39", {})
+            self.early40 = {w for w, (_, _, total) in pending.items()
+                            if total >= 2 and repeat.get(w, 0) >= 2
+                            and w in ctx._regional_hints and w not in validated}
+            if self.early40:
+                self._last_push = self.rounds
 
     def due(self, options):
-        return {w for w, (_, same, total) in self.rows.items()
+        return self.early40 | getattr(self, "due39", set()) | {w for w, (_, same, total) in self.rows.items()
                 if same >= options.regional_same_rounds or total >= options.regional_changed_rounds}
 
     def mark(self, wire, signature):
+        if wire in self.early40:
+            self.early40.discard(wire)
+            self._push_tried[wire] = signature
+            return
+        getattr(self, "due39", set()).discard(wire)
         block, _, _ = self.rows.get(wire, (None, 0, 0))
         self.rows[wire] = block, 0, 0
-        self.tried[wire] = signature
+        self._tried[wire] = signature

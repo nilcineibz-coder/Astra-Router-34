@@ -177,6 +177,9 @@ def negotiate(ctx: Context, max_rounds: int | None = None) -> None:
     try:
         _negotiate(ctx, max_rounds, native and opts.arrancar_seletivo)
     finally:
+        if getattr(opts, "gestao39", False):
+            from weaveengine.plan.conflicts39 import clear
+            clear(ctx)
         if budget is not None:
             budget.worker(os.getpid(), False)
         ctx.params.via_cost = original_price
@@ -240,12 +243,24 @@ def _via_pool(ctx):
 
 
 def _negotiate(ctx, max_rounds, selective):
-    """Loop until zero overflow and zero unrouted, or the iteration limit.
-    The best solution seen (fewest violations, then shortest) is kept."""
+    """Preserve the best topology. Supervised searches have no round ceiling.
+    The controller owns electrical acceptance and the single search deadline."""
     from weaveengine import cold
 
     params = ctx.params
-    max_rounds = params.max_rounds if max_rounds is None else max_rounds
+    managed = getattr(ctx.options, "gestao38", False)
+    conflicts = None
+    if managed and getattr(ctx.options, "gestao39", False):
+        from weaveengine._core import ConflictHistory39
+        from weaveengine.plan import conflicts39
+        conflicts = ConflictHistory39()
+    if managed:
+        from weaveengine._core import Management38
+        from weaveengine.plan.checkpoint_fill import recover38
+        supervisor = Management38()
+        max_rounds = None
+    elif max_rounds is None:
+        max_rounds = params.max_rounds
     best_key, best_snap, stall = None, None, 0
     first_violations = max(1, ctx.violations())
     policy = None
@@ -275,7 +290,7 @@ def _negotiate(ctx, max_rounds, selective):
     if tracker is not None and tracker.progress.best is None:
         tracker.progress.best = (tracker.validated(ctx), -sum(len(layer.state.overflowed_gates()) for layer in ctx.layers))
 
-    for _ in range(max_rounds + 1):
+    while True:
         key = (ctx.violations(), ctx.estimated_length())
         improved = best_key is None or key < best_key
         if improved:
@@ -289,7 +304,7 @@ def _negotiate(ctx, max_rounds, selective):
             best_key, stall = key, 0
         else:
             stall += 1
-        if (damping and not ctx.late() and ctx.rounds < max_rounds and
+        if (damping and not ctx.late() and (max_rounds is None or ctx.rounds < max_rounds) and
                 policy.rollback_due(key[0], best_key[0], improved)):
             _rebound(ctx, best_snap.load() if isinstance(best_snap, cold.Stored) else best_snap)
             if memory is not None:
@@ -310,9 +325,42 @@ def _negotiate(ctx, max_rounds, selective):
         stalled = (not over and not open_conns) or stall >= (STALL_LIMIT if over else QUIET_STALL_LIMIT)
         awaiting_local = stalls is not None and bool(ctx.unrouted) and (
             stalls.rounds < ctx.options.regional_changed_rounds or bool(stalls.due(ctx.options)))
-        if budget is not None and ctx.options.regional_seconds and budget.seconds() >= ctx.options.regional_seconds:
+        if ctx.late() or (max_rounds is not None and ctx.rounds >= max_rounds):
             break
-        if (stalled and not can_escalate and not awaiting_local) or ctx.rounds >= max_rounds or ctx.late():
+        exhausted = stalled and not can_escalate and not awaiting_local
+        replan = False
+        if managed:
+            if ctx.search_observer is not None:
+                ctx.search_observer.check()
+            validated = runtime.commands.get("validated38", 0) if runtime is not None else 0
+            replan, review, repeated, idle = supervisor.observe(
+                validated, ctx.violations(), list(ctx.unrouted),
+                [(layer.index, e, list(layer.state.gate_order[e])) for layer, e in over],
+                ctx.__dict__.pop("_recurring38", False), ctx.options.regional_same_rounds)
+            # A changing frontier can still yield new solutions even when the
+            # aggregate violation count is unchanged. Only leave after cycling
+            # or running out of actionable wires. In target-only mode keep the
+            # legacy stagnation exit as protection against endless churn.
+            timed = getattr(ctx.search_observer, "deadline", None) is not None
+            exhausted = exhausted and (repeated or not (over or open_conns) or not timed)
+            if review or exhausted:
+                gained, pending = recover38(ctx)
+                # At a terminal plateau, visit remaining pages of the incumbent
+                # before giving up this worker. Resume routing on a real gain.
+                while exhausted and pending and (not gained or not (over or open_conns)) and not ctx.late():
+                    gained, pending = recover38(ctx)
+                if gained and (over or open_conns):
+                    stall = 0
+                    exhausted = False
+            if ctx.events is not None:
+                ctx.events(dict(type="management38", variant=ctx.variant, round=ctx.rounds,
+                                validated=validated, idle=idle, repeated=repeated, review=review,
+                                replan=replan, exhausted=exhausted))
+            if ctx.late():
+                break
+        elif budget is not None and ctx.options.regional_seconds and budget.seconds() >= ctx.options.regional_seconds:
+            break
+        if exhausted:
             break
         probe = round_probe.get()
         if probe is not None:
@@ -327,10 +375,11 @@ def _negotiate(ctx, max_rounds, selective):
             refresh(ctx)
         # For the estimate of the time left: the rounds still to run, this one
         # included, if none of them improves on the best; and at most.
-        most = max_rounds - ctx.rounds + 1
+        most = None if managed else max_rounds - ctx.rounds + 1
+        quiet = max(1, (STALL_LIMIT if over else QUIET_STALL_LIMIT) - stall)
         patches = getattr(ctx, "regional_patches", ())
         ctx.report("rip-up", first_violations - min(first_violations, best_key[0]), first_violations, round=ctx.rounds,
-                   quiet=min((STALL_LIMIT if over else QUIET_STALL_LIMIT) - stall, most), most=most)
+                   quiet=quiet if managed else min(quiet, most), most=most)
         if getattr(ctx, "regional_patches", ()) is not patches:
             if memory is not None:
                 memory.clear()
@@ -391,9 +440,12 @@ def _negotiate(ctx, max_rounds, selective):
         local_trials = 0
         joint = getattr(ctx.board, "_joint_gain", False)
         exchanges = []
+        probed = []
         for w in ordered(ctx, open_conns, key=lambda w: (-ctx.conns[w].fails, w)):
             conn = ctx.conns[w]
             r = find(ctx, conn, mode="relaxed")
+            if conflicts is not None and not conn.search_deferred:
+                probed.append(w)
             if memory is not None and not conn.search_deferred:
                 _remember_path(memory, ctx, conn, r)
             if r is None:
@@ -423,6 +475,11 @@ def _negotiate(ctx, max_rounds, selective):
                     rip.clear()
                     break
         rip = {ctx.conns[w].parent if ctx.conns[w].parent is not None else w for w in rip}  # a connection through vias goes as a whole
+        if getattr(opts, "gestao39", False):
+            from weaveengine.plan.dependencies39 import protect_batch
+            rip = protect_batch(ctx, rip, over)
+        if conflicts is not None:
+            replan = conflicts39.observe(ctx, conflicts, probed, over) or replan
         for w in sorted(rip):
             ctx.rip(w)
 
@@ -432,6 +489,15 @@ def _negotiate(ctx, max_rounds, selective):
         # 4. Reroute: connections that were stuck go first, then the ripped ones.
         todo = ordered(ctx, (w for w in ctx.unrouted if w not in sleeping and not ctx.conns[w].dead),
                       key=lambda w: (w in rip, -ctx.conns[w].fails, ctx.conns[w].air_len))
+        if getattr(ctx, "_groups37", None):
+            from weaveengine.plan.coordinator37 import retry_order
+            retry_order(ctx, todo, rip)
+        if replan and todo and opts.coordenacao37 and not ctx.late():
+            from weaveengine.plan.replan38 import replan38
+            todo = replan38(ctx, todo)
+            if ctx.events is not None:
+                ctx.events(dict(type="replan38", variant=ctx.variant, round=ctx.rounds,
+                                totals={k: v for k, v in ctx.work_metrics.items() if k.startswith("replan_")}))
         routes = route_batch(ctx, todo)
         for w, r in routes:
             conn = ctx.conns[w]
@@ -455,6 +521,7 @@ def _negotiate(ctx, max_rounds, selective):
                             incremental_trials=ctx.work_metrics.get("incremental_trials", 0),
                             incremental_accepted=ctx.work_metrics.get("incremental_accepted", 0),
                             overflowed_before=len(over),
+                            safeguards39=ctx.work_metrics.get("negotiation_spared39", 0),
                             overflowed_after=sum(len(layer.state.overflowed_gates()) for layer in ctx.layers),
                             **round_metrics(ctx)))
         if probe is not None:
@@ -489,20 +556,31 @@ def _retirement_inputs(ctx, roots):
                                     [(root, ctx.conns[root].net_id) for root in roots])
 
 
-def weighted_retirements(ctx, violations, *, trials33=None, generation33=0):
+def weighted_retirements(ctx, violations, *, trials33=None, generation33=0, lines39=None, audit39=None):
     from weaveengine._core import choose_retirements
     conflicts = [{_root(ctx, wire) for wire in violation.wires
                   if wire in ctx.conns and ctx.conns[wire].routed} for violation in violations]
-    costs, protected = _retirement_inputs(ctx, set().union(*conflicts))
-    if not getattr(ctx.options, "reconexao_dinamica33", False):
+    roots = set().union(*conflicts)
+    costs, protected = _retirement_inputs(ctx, roots)
+    dynamic = getattr(ctx.options, "reconexao_dinamica33", False)
+    managed = getattr(ctx.options, "gestao39", False)
+    if not dynamic and not managed:
         return choose_retirements(conflicts, costs, protected)
     from weaveengine.plan import rescue33
     from weaveengine.plan.regional import locked_roots
-    costs, repeats = rescue33.risk(ctx, violations, conflicts, generation33)
+    repeats = {}
+    if dynamic:
+        costs, repeats = rescue33.risk(ctx, violations, conflicts, generation33)
+    if managed:
+        from weaveengine.plan.dependencies39 import assess
+        protected = set(protected)
+        supports = assess(ctx, roots, costs, protected, lines=lines39, audit=audit39, collective=True)
     # A root owned by an installed regional patch cannot be ripped
     # independently. A locked-only conflict makes this draft inadmissible.
     locked = locked_roots(ctx)
     retired = choose_retirements([group - locked for group in conflicts], costs, protected)
+    if managed and audit39 is not None:
+        audit39["support_evictions39"] = audit39.get("support_evictions39", 0) + len(supports.intersection(retired))
     if trials33 is not None:
         trials33.update({wire: (*costs[wire], repeats.get(wire, 1)) for wire in retired})
     return retired
@@ -512,11 +590,13 @@ class UnresolvedOverflow(RuntimeError):
     """The candidate has no consistent parent to withdraw for a loaded gate."""
 
 
-def evict_overflow(ctx):
+def evict_overflow(ctx, *, audit39=None):
     """Refresh shared runs and via sites after every complete parent removal."""
     from weaveengine._core import choose_overflow_evictions
     removed = []
     risk33 = None
+    managed = getattr(ctx.options, "gestao39", False)
+    cache39 = {}
     while True:
         gates = []
         roots = set()
@@ -551,10 +631,39 @@ def evict_overflow(ctx):
                 for _, _, after in gates:
                     for wire in locked:
                         after.pop(wire, None)
+        if managed:
+            from weaveengine.plan.dependencies39 import assess
+            protected = set(protected)
+            # A withdrawal can invalidate the entire net's support chain.
+            # Reuse only unaffected scalar scores within this one batch.
+            if len(roots) > 2048:
+                cache39.clear()
+                if audit39 is not None:
+                    audit39["dependency_skips39"] = audit39.get("dependency_skips39", 0) + 1
+                fresh = set()
+            else:
+                if len(roots | cache39.keys()) > 2048:
+                    cache39.clear()
+                fresh = roots.difference(cache39)
+            if fresh:
+                supports = assess(ctx, fresh, costs, protected, audit=audit39)
+                for w in fresh:
+                    cache39[w] = (costs[w], w in protected, w in supports)
+            for w in roots.intersection(cache39):
+                costs[w], guard, _ = cache39[w]
+                if guard:
+                    protected.add(w)
+                else:
+                    protected.discard(w)
         parent = choose_overflow_evictions(gates, costs, protected)
         if parent is None or parent in removed:
             raise UnresolvedOverflow(f"no progress: gates={len(gates)} roots={len(roots)} "
                                      f"parent={parent} evicted={len(removed)}")
+        if managed:
+            if audit39 is not None and parent in cache39 and cache39[parent][2]:
+                audit39["support_evictions39"] = audit39.get("support_evictions39", 0) + 1
+            net = ctx.conns[parent].net_id
+            cache39 = {w: item for w, item in cache39.items() if ctx.conns[w].net_id != net}
         ctx.rip(parent)
         removed.append(parent)
 

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import monotonic
+from time import monotonic, monotonic_ns, sleep
 
 from weaveengine import cold
 from weaveengine.plan import escape
@@ -178,7 +178,9 @@ def managed_trial(live, parent, best):
     valid, path = best
     runtime = parent.runtime
     started = monotonic()
-    until = min(parent.deadline or float("inf"), started + SLICE_SECONDS)
+    until = parent.deadline if parent.deadline is not None else float("inf")
+    if not getattr(live.options, "gestao38", False):
+        until = min(until, started + SLICE_SECONDS)
     check = SliceObserver(parent, until).check
     event = dict(type="search_operation", operation="recovery_manager", variant=live.variant,
                  round=live.rounds, baseline_valid=valid, submitted=False)
@@ -216,22 +218,97 @@ def managed_trial(live, parent, best):
         runtime.updates.append(dict(event, seconds=monotonic()-started))
 
 
-def try_fill(live, parent, *, final=False):
+def _verdict38(parent, *, wait):
+    """Only the controller can reward a batch. Never credit a competing worker."""
+    pending = getattr(parent, "pending38", None)
+    if pending is None:
+        return True
+    token, started, variant, turn = pending
+    runtime = parent.runtime
+    until = min(started + PREPARE_SECONDS, monotonic() + (3.0 if wait else 0.0))
+    while True:
+        gain = runtime.commands.pop(("ack38", token), None)
+        if gain is not None or monotonic() >= started + PREPARE_SECONDS:
+            break
+        if monotonic() >= until:
+            return False
+        parent.check()
+        sleep(.03)
+    parent.pending38 = None
+    parent.recovered38 = bool(gain) or getattr(parent, "recovered38", False)
+    size = parent.fill_schedule.outcome38(gain or 0)
+    runtime.updates.append(dict(type="search_operation", operation="checkpoint_fill",
+                                action="batch_verdict38", variant=variant, round=turn,
+                                acknowledged_gain38=gain, next_batch38=size, timed_out=gain is None))
+    return True
+
+
+def recover38(ctx):
+    """Try one page at a negotiation transition. Return (real gain, more work).
+
+    The checkpoint remains controller-owned. This worker never adopts a trial
+    directly, even if the local geometry passed all preliminary checks.
+    """
+    parent = getattr(ctx, "search_observer", None)
+    runtime = getattr(parent, "runtime", None)
+    if (runtime is None or not getattr(ctx.options, "gestao38", False)
+            or not ctx.options.regional_recovery or not ctx.board.native_easyeda
+            or ctx.late() or runtime.commands.get("safety")):
+        return False, False
+    if max(runtime.workers.keys(), default=None) != ctx.variant:
+        if getattr(ctx.options, "gestao39", False):
+            from weaveengine.plan import review39
+            review39.request(ctx, runtime)
+        # The requester keeps negotiating. Only the elected worker may run
+        # a page or wait for the controller's electrical verdict.
+        return False, False
+    parent.check()
+    parent.recovered38 = False
+    before = runtime.commands.get("fill_best")
+    more = try_fill(ctx, parent, transition38=True)
+    after = runtime.commands.get("fill_best")
+    gained = parent.recovered38 or bool(before and after and after[0] > before[0])
+    # The controller may still be auditing the last page at a terminal
+    # plateau. A slow verdict is not evidence that the queue is exhausted.
+    pending = getattr(parent, "pending38", None) is not None
+    return gained, bool(after and (more or pending or before != after) and not ctx.late())
+
+
+def try_fill(live, parent, *, final=False, transition38=False):
+    from weaveengine.plan import review39
+
+    with review39.dispatch(live, parent, final) as page:
+        if page == review39.BUSY:
+            # The previous owner may have retired during validation. Its
+            # page is already in the controller's queue and must not repeat.
+            _verdict38(parent, wait=transition38)
+            return
+        return _try_fill(live, parent, final, transition38 or page is not None, page)
+
+
+def _try_fill(live, parent, final, transition38, page):
     from weaveengine import _core
     from weaveengine.bounded import _finish_checkpoint
     from weaveengine.router import _adopt, _draft, _realize
 
     runtime = parent.runtime
+    global_only = getattr(live.options, "gestao38", False)
+    supervised = not final and global_only and live.options.regional_recovery
+    if supervised and not _verdict38(parent, wait=transition38):
+        # A pending controller decision cannot be guessed from the global best.
+        return
     best = runtime.commands.get("fill_best")
     cached = getattr(parent, "fill_cache", None)
     if cached is not None and (best is None or cached[0] != best[1]):
         clear_cache(parent)
         cached = None
-    if best is None:
+    if best is None or (page is not None and page.best != best):
         return
     valid, path = best
     pressure = (getattr(parent, "requested_memory_mode", None) in ("trim", "spill")
                 or runtime.commands.get(live.variant) in ("trim", "spill"))
+    if global_only and pressure:
+        return
     bridge_offset = offset = None
     if final:
         # The portfolio has already joined. Its maps and replay seed may be
@@ -247,7 +324,11 @@ def try_fill(live, parent, *, final=False):
         schedule = parent.fill_schedule
         wait = live.options.regional_changed_rounds
         workers = list(runtime.workers.keys())
-        if not pressure and getattr(live.options, "managed_recovery", False) and live.options.fanout:
+        if page is not None and (live.variant != max(workers, default=None)
+                                 or runtime.commands.get("fill_replayed") == path):
+            return
+        if (not transition38 and not pressure and getattr(live.options, "managed_recovery", False)
+                and live.options.fanout):
             if not hasattr(parent, "manager"):
                 parent.manager = _core.RecoveryManager()
             due = parent.manager.due(valid, path, live.rounds, live.options.regional_same_rounds,
@@ -256,23 +337,28 @@ def try_fill(live, parent, *, final=False):
                       and parent.manager.post_commit(live.rounds, live.variant, workers))
             if (review or due) and managed_trial(live, parent, best):
                 return
-        if getattr(live, "fill_seed", None) is not None:
+        if not transition38 and getattr(live, "fill_seed", None) is not None:
             offset = schedule.start(valid, path, live.rounds, wait, live.variant, workers)
         # A partial replay has priority. A completed mesh is parked on SSD
         # and must not block other kinds of recovery for the entire sweep.
-        if ((cached is None or cached[2]) and not pressure and runtime.commands.get("fill_replayed") != path
+        if ((transition38 or cached is None or cached[2]) and not pressure and runtime.commands.get("fill_replayed") != path
                 and not (offset is not None and getattr(parent, "replay_due", None) == path)):
-            due = (schedule.dynamic_due33 if getattr(live.options, "reconexao_dinamica33", False)
-                   else schedule.bridge_due)
-            bridge_offset = due(valid, live.rounds, wait, live.variant, workers, path)
+            if supervised:
+                bridge_offset = schedule.bridge_due38(valid, live.rounds, live.variant, workers, path, transition38)
+            else:
+                due = (schedule.dynamic_due33 if getattr(live.options, "reconexao_dinamica33", False)
+                       else schedule.bridge_due)
+                bridge_offset = due(valid, live.rounds, wait, live.variant, workers, path)
     if offset is None and bridge_offset is None:
+        if page is not None:
+            page.visited = True  # No eligible tasks remain for this checkpoint.
         return
     started = monotonic()
     deadline = parent.deadline if parent.deadline is not None else float("inf")
     if started >= deadline:
         return
     parent.check()
-    observer = SliceObserver(parent, min(deadline, started + PREPARE_SECONDS))
+    observer = SliceObserver(parent, deadline if global_only else min(deadline, started + PREPARE_SECONDS))
     count = 0
     total = None
     submitted = False
@@ -304,10 +390,35 @@ def try_fill(live, parent, *, final=False):
             from weaveengine.plan import signal_bridge
             live._guides20 = runtime.commands.get("guides20", ())
             metrics = dict(attempted=0, offset=bridge_offset, contacts=[], prefer_replay=offset is not None, final=final)
-            candidate = signal_bridge.propose(live, baseline, parent.check,
-                                              min(deadline, started + SLICE_SECONDS), metrics,
-                                              **({} if final else {"schedule": schedule}))
-            if not final and "remaining" in metrics:
+            more = False
+            if supervised:
+                visited = []
+                metrics.update(batch_limit38=schedule.batch_size38(), transition38=transition38)
+
+                def visit(index):
+                    if (runtime.commands.get("fill_best") != best
+                            or runtime.commands.get(live.variant) in ("trim", "spill")):
+                        return False
+                    visited.append(index)
+                    return True
+
+                # The page size and local map limits bound each operation.
+                # A productive page does not have its own elapsed-time quota.
+                candidate = signal_bridge.propose(live, baseline, parent.check, deadline, metrics,
+                                                  schedule=schedule, visit38=visit)
+                if page is not None:
+                    page.visited = (runtime.commands.get(live.variant) not in ("trim", "spill")
+                                    and not metrics.get("expired") and monotonic() < deadline)
+                    metrics["review_ticket39"] = page.lease[0]
+                    metrics["requested_by39"] = page.lease[2]
+                if "remaining" in metrics:
+                    more = schedule.advance_bridges38(visited, metrics["remaining"])
+                    metrics["more38"] = more
+            else:
+                candidate = signal_bridge.propose(live, baseline, parent.check,
+                                                  deadline if global_only else min(deadline, started + SLICE_SECONDS), metrics,
+                                                  **({} if final else {"schedule": schedule}))
+            if not final and not supervised and "remaining" in metrics:
                 schedule.advance_bridges(metrics["attempted"], metrics["remaining"])
             if metrics["attempted"] or final:
                 runtime.commands["bridge_attempted"] = True
@@ -322,8 +433,29 @@ def try_fill(live, parent, *, final=False):
                         from weaveengine import memprobe
                         candidate.stats["checkpoint_memory"] = memprobe.report(live, "signal_bridges")
                     publishing = monotonic()
-                    submitted = parent.publish(candidate, until=min(deadline, started + PREPARE_SECONDS))
+                    if supervised:
+                        import os
+                        token = (os.getpid(), monotonic_ns())
+                        candidate.stats["_batch38"] = token
+                        if page is not None:
+                            page.visited = False
+                            candidate.stats["_review39"] = page.lease
+                        submitted = parent.publish(candidate, until=deadline)
+                        if page is not None:
+                            page.published = submitted
+                            if submitted:
+                                runtime.review39.submitted(page.lease)
+                        if submitted:
+                            parent.pending38 = (token, monotonic(), live.variant, live.rounds)
+                            if not _verdict38(parent, wait=transition38):
+                                more = False
+                    else:
+                        submitted = parent.publish(candidate, until=deadline if global_only else min(deadline, started + PREPARE_SECONDS))
                     publish_seconds = monotonic() - publishing
+                if supervised:
+                    if not submitted:
+                        metrics["next_batch38"] = schedule.outcome38(0)
+                    return more
                 return
             if offset is None:
                 return
@@ -384,10 +516,18 @@ def try_fill(live, parent, *, final=False):
             todo = ordered(ctx, ctx.unrouted, key=lambda w: (ctx.conns[w].air_len, w))
             total = len(todo)
             ready = monotonic()
-            until = min(deadline, ready + SLICE_SECONDS)
+            until = deadline if global_only else min(deadline, ready + SLICE_SECONDS)
             observer.deadline = until
-            for w in todo[offset:]:
+            end = offset + schedule.batch_size38() if global_only else None
+            for w in todo[offset:end]:
                 observer.check()
+                if global_only:
+                    if runtime.commands.get("fill_best") != best:
+                        action = "superseded"
+                        return
+                    if runtime.commands.get(live.variant) in ("trim", "spill"):
+                        action = "memory_pressure"
+                        return
                 count += 1
                 conn = ctx.conns[w]
                 if not place(ctx, conn, find(ctx, conn, hard_cap=True), hard_cap=True):

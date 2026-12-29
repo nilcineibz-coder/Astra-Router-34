@@ -32,8 +32,9 @@ def commit_all(ctx: Context, cands: dict[int, list[Candidate]], selection: dict[
     """Commits every unrouted connection it can. Returns the wire ids that failed."""
     params = ctx.params
     pending = set(ctx.unrouted)
+    coordinated = getattr(ctx, "_coordinator37", None) is not None
     users: dict[tuple[int, int], set[int]] = {}  # (layer, gate) -> connections whose candidates use it
-    for w in pending:
+    for w in (() if coordinated else pending):
         for c in cands.get(w, []):
             for g in c.path.gates:
                 users.setdefault((c.layer, g), set()).add(w)
@@ -55,7 +56,7 @@ def commit_all(ctx: Context, cands: dict[int, list[Candidate]], selection: dict[
             return math.inf               # only one option: route first
         return costs[1] - costs[0]
 
-    regrets = {w: regret(w) for w in pending}
+    regrets = {} if coordinated else {w: regret(w) for w in pending}
     failed: list[int] = []
     total = len(pending)
     size = max(1, params.batch)
@@ -74,7 +75,11 @@ def commit_all(ctx: Context, cands: dict[int, list[Candidate]], selection: dict[
             refresh(ctx)
             flow_at = placed + 64
         # The next batch in regret order, placed against one snapshot in parallel.
-        chunk = _commit_order(ctx, pending, regrets)[:size]
+        if coordinated:
+            from weaveengine.plan.coordinator37 import choose
+            chunk = choose(ctx, pending, selection)
+        else:
+            chunk = _commit_order(ctx, pending, regrets)[:size]
         pending.difference_update(chunk)
         for w in chunk:
             ctx._attempt_effort[w] = ctx.options.search_expansions * (4 ** attempts.get(w, 0))
@@ -103,13 +108,15 @@ def commit_all(ctx: Context, cands: dict[int, list[Candidate]], selection: dict[
                 failed.append(w)
                 continue
             placed += 1
-            if (getattr(ctx, "_escape_gates", None) or pressure.enabled(ctx) or layer_balance.enabled(ctx)
+            # Only the legacy order uses "dirty". The planner reads current
+            # occupancy directly at the start of each subsequent group.
+            if not coordinated and (getattr(ctx, "_escape_gates", None) or pressure.enabled(ctx) or layer_balance.enabled(ctx)
                     or w in getattr(ctx, "_bridges33", {})):
                 for ident in conn.pieces or (w,):
                     li = ctx.conns[ident].layer
                     for g in ctx.layers[li].paths[ident].gates:
                         dirty |= users.get((li, g), set())
-            else:
+            elif not coordinated:
                 for piece in r.routes:
                     for g in piece.gates:
                         dirty |= users.get((piece.layer, g), set())
@@ -122,11 +129,11 @@ def commit_all(ctx: Context, cands: dict[int, list[Candidate]], selection: dict[
             from weaveengine.plan.ripup import repair_congested
             repair_congested(ctx)
             placed = 0
-            regrets = {w: regret(w) for w in pending | deferred}
+            regrets = {} if coordinated else {w: regret(w) for w in pending | deferred}
         if not pending and deferred:
             if retries < ctx.options.search_retry_passes:
                 pending, deferred = deferred, set()
-                regrets = {w: regret(w) for w in pending}
+                regrets = {} if coordinated else {w: regret(w) for w in pending}
                 retries += 1
             else:
                 failed.extend(sorted(deferred))  # Phase 3 may retry; never mark dead.
@@ -137,9 +144,10 @@ def commit_all(ctx: Context, cands: dict[int, list[Candidate]], selection: dict[
 def _place_task(shared, w: int) -> Path | None:
     ctx, cands, selection = shared
     chosen = cands[w][selection[w]] if w in selection and cands.get(w) else None
-    if chosen is not None and getattr(ctx, "_flow", None) is not None:
+    independent = getattr(ctx, "_coordinator37", None) is None
+    if chosen is not None and independent and getattr(ctx, "_flow", None) is not None:
         chosen = residual.reconsider(ctx, w, cands[w], selection[w])
-    if chosen is not None and len(cands[w]) > 1:
+    if chosen is not None and independent and len(cands[w]) > 1:
         from weaveengine.plan import incremental
         if incremental.enabled(ctx):
             chosen = incremental.choose(ctx, w, cands[w], chosen)

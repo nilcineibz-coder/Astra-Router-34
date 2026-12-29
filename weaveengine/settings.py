@@ -42,9 +42,11 @@ DESCRIPTIONS = {
     "fanout_prioritario": ("Fanout prioritário dos planos", "Reserva vias e stubs de alimentação antes dos sinais, no EasyEDA.", "Routing"),
     "core_backend": ("Núcleo do mapa planar", "Backend usado para construir o mapa de roteamento.", "Speed"),
     "execution_mode": ("Controle da execução", "Busca e otimização têm limites separados. A busca termina quando atingir a primeira meta habilitada.", "Execution"),
-    "search_time_limit": ("Tempo máximo de busca (minutos)", "Prazo compartilhado por negociação, recuperação local e outras tentativas de acrescentar ligações. Zero desliga a meta de tempo.", "Execution"),
+    "search_time_limit": ("Tempo máximo de busca (minutos)", "Um único prazo para planejar, negociar sem limite de rodadas e recuperar pendências. Ao fim, a humanização parte do melhor resultado validado. Zero usa apenas a meta de ligações.", "Execution"),
     "connection_target": ("Meta de conexões válidas (%)", "Zero desliga a meta de conexões. Atingir esta porcentagem OU o tempo máximo encerra a busca por novas conexões e vias.", "Execution"),
     "optimization_time_limit": ("Tempo máximo de otimização (minutos)", "Zero desliga a otimização. Encurta trilhas e move ou remove vias existentes, preservando as conexões válidas.", "Execution"),
+    "modo_completude": ("Ao detectar saturação", "Na busca por fases de uma placa EasyEDA, tente as ligações restantes uma por vez. O modo automático dispensa confirmação. Mediante solicitação, o Astra pergunta antes de entrar.", "Execution"),
+    "completude_minutos": ("Tempo máximo no modo", "Usa o tempo restante da busca. O prazo de humanização é separado. Uma validação já iniciada pode terminar após o limite.", "Execution"),
     "acabamento": ("Acabamento", "Limpa a geometria das trilhas do EasyEDA após a busca.", "Routing"),
     "humanizacao": ("Humanizar o traçado final", "Ajusta o cobre validado do EasyEDA dentro do tempo de otimização.", "Routing"),
     "respiro": ("Respiro legado", "Campo de compatibilidade das configurações anteriores.", "Routing"),
@@ -52,6 +54,7 @@ DESCRIPTIONS = {
     "respiro_folga_alvo_mm": ("Folga-alvo do respiro (× folga do projeto)", "Limita o deslocamento em canais com espaço.", "Routing"),
     "humanizacao_curvas": ("Simplificar curvas", "Prefere menos dobras e segue o estilo de cantos escolhido.", "Routing"),
     "humanizacao_restricoes": ("Otimização com restrições", "No acabamento, redistribui trechos paralelos em conjunto preservando conexões e passagens.", "Routing"),
+    "faixas37": ("Organizar feixes em faixas de 45°", "No acabamento de 45° com barramentos, simplifica curvas em conjunto sem trocar a ordem das trilhas. Mantém as ligações verificadas.", "Routing"),
     "humanizacao_barramentos": ("Uniformizar barramentos", "Alinha e espaça trilhas vizinhas que seguem juntas.", "Routing"),
     "humanizacao_pads": ("Alinhar entradas nos pads", "Tenta chegar pelo centro e pelo eixo do pad.", "Routing"),
     "humanizacao_vias": ("Alinhar e limpar vias", "Alinha vias próximas e testa a remoção de vias sem percurso.", "Routing"),
@@ -107,6 +110,7 @@ DESCRIPTIONS = {
     "rodadas_estagnacao": ("Rodadas de estagnação", "Rodadas consecutivas sem queda antes de duplicar o incremento histórico.", "Routing"),
     "saneamento_ponderado": ("Saneamento ponderado", "Prioriza retiradas que resolvem mais conflitos por ligação.", "Routing"),
     "legalizar_antes_checkpoint": ("Legalizar antes do checkpoint", "Remove excesso e preenche a cópia antes de desenhar.", "Routing"),
+    "coordenacao37": ("Planejar saídas por componente", "No EasyEDA, agrupa saídas e compara caminhos em conjunto desde o início. Requer seleção conjunta. Substitui a escolha inicial e mantém a negociação topológica.", "Routing"),
     "geometria_incremental": ("Otimizar geometria durante a busca", "Compara curvas e feixes antes da inserção e reorganiza passagens congestionadas durante a negociação no EasyEDA.", "Routing"),
     "fluxo_residual": ("Prever demanda dos portões", "No EasyEDA, favorece desvios para preservar passagens com poucas alternativas. Não altera as folgas.", "Routing"),
     "reconexao_dinamica33": ("Reconexão dinâmica das redes", "No EasyEDA, procura outros terminais da mesma rede e tenta recuperar ligações retiradas pelo DRC. Para aproveitar o cobre do checkpoint, use o gerenciador local e a busca por fases.", "Routing"),
@@ -166,6 +170,8 @@ class Settings:
     search_time_limit: float = 30.0  # minutes; 0 disables the time goal
     connection_target: float = 100.0  # percentage; 0 disables the connection goal
     optimization_time_limit: float = 1.0  # minutes; 0 skips optimization
+    modo_completude: str = "ask"
+    completude_minutos: int = 30
     easyeda_planos: str = "redes"
     layer_policies: list[dict] = field(default_factory=list)
     native_plane_validation: bool = False
@@ -199,6 +205,7 @@ class Settings:
     fluxo_residual: bool = True
     reconexao_dinamica33: bool = False
     geometria_incremental: bool = True
+    coordenacao37: bool = False
     campo_congestionamento: bool = True
     relaxamento_regional: bool = False
     proteger_planos: bool = False
@@ -235,6 +242,7 @@ class Settings:
     humanizacao_curvas: bool = True
     humanizacao_restricoes: bool = True
     humanizacao_barramentos: bool = True
+    faixas37: bool = False
     humanizacao_pads: bool = True
     humanizacao_vias: bool = True
     humanizacao_alimentacao: bool = True
@@ -378,6 +386,8 @@ class Settings:
 
     @staticmethod
     def _field_error(name, value):
+        if name == "completude_minutos":
+            return None if type(value) is int and 1 <= value <= 1440 else "use de 1 a 1440 minutos inteiros"
         if name == "negociacao_adicional_min":
             return None if type(value) is int and value >= 0 else "use minutos inteiros a partir de zero"
         if name in ("negociacao_mesmo_bloqueio", "negociacao_bloqueios_diferentes"):
@@ -532,6 +542,7 @@ class Settings:
                        repulsao_alcance_mm=self.repulsao_alcance_mm,
                        repulsao_mostrar=self.repulsao_mostrar,
                        fluxo_residual=self.fluxo_residual, geometria_incremental=self.geometria_incremental,
+                       coordenacao37=self.coordenacao37 and self.global_selection,
                        reconexao_dinamica33=self.reconexao_dinamica33,
                        campo_congestionamento=self.campo_congestionamento,
                        relaxamento_regional=self.relaxamento_regional,
@@ -687,6 +698,7 @@ PRESETS = {
 }
 
 CHOICES = {
+    "modo_completude": (("ask", "Mediante solicitação"), ("auto", "Automático")),
     "relaxamento_maximo": (("25", "25%"), ("50", "50%"), ("75", "75%"), ("razoavel", "Razoável")),
     "ordem_ligacoes": (("arrependimento", "Arrependimento"), ("comp_star", "Comp-Star"),
                       ("comp_star_v2", "Comp-Star V2")),

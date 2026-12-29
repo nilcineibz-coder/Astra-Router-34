@@ -188,7 +188,7 @@ class _Variant:
             # first rip-up: the improvements still likely. (A repair's is short.)
             extra = 0.0 if self.repairs else EXTRA * 0.5 ** (len(self.rounds) / HALVING)
             lo = max(round_[0] - in_round, 0.0) + (self.quiet - 1) * round_[0]
-            hi = max(round_[1] - in_round, 0.0) + (min(self.most, self.quiet + extra) - 1) * round_[1]
+            hi = max(round_[1] - in_round, 0.0) + (min(self.most if self.most is not None else float("inf"), self.quiet + extra) - 1) * round_[1]
         if not self.repairs:
             if self.tail is None:
                 waited = now - self.tail_at if self.tail_at is not None else 0.0

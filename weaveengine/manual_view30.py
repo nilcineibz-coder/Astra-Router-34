@@ -8,13 +8,14 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QBrush, QIcon, QPainterPath, QPen, QPixmap, QPolygonF, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
-    QMenu, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout,
+    QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
 )
 
 from weaveengine.app import BoardView, LAYER_COLORS
 from weaveengine.board import drawn_width
 from weaveengine import _core
 from weaveengine.manual30 import Hit
+from weaveengine.manual_assist36 import PendingNavigator, focus_trace, nearby_via
 
 
 _OK = "#64eab8"
@@ -236,21 +237,43 @@ class ManualView(BoardView):
             painter.drawEllipse(QPointF(point[0], -point[1]), pixels / scale, pixels / scale)
 
         result = dlg.editor.result
+        focus_pair = dlg.navigator.pair
+        if focus_pair and dlg.start is not None and focus_pair[0] != dlg.net:
+            focus_pair = None
+        isolated = focus_pair and dlg.navigator.only.isChecked()
         if dlg.guides.isChecked():
-            pen = QPen(QColor("#80dcff"), 1.2, Qt.DashLine)
-            inferred = QPen(QColor(_WARNING), 1.6, Qt.DotLine)
+            pen = QPen(QColor("#80dcff"), 2.3 if isolated else 1.2, Qt.DashLine)
+            inferred = QPen(QColor(_WARNING), 2.3 if isolated else 1.6, Qt.DotLine)
             for style in (pen, inferred):
                 style.setCosmetic(True)
-            for net, start, end in dlg.pending_pairs:
+            visible_pairs = (focus_pair,) if isolated else dlg.pending_pairs
+            for net, start, end in visible_pairs:
                 if (dlg.start is not None and net != dlg.net) or (self._focus and net not in self._focus):
                     continue
                 if not dlg.others.isChecked() and not (start.on(dlg.layer_index) or end.on(dlg.layer_index)):
                     continue
                 a, b = start.centre, end.centre
-                painter.setPen(inferred if (start.pad_id, end.pad_id) in dlg.inferred else pen)
+                proposed = (start.pad_id, end.pad_id) in dlg.inferred
+                painter.setPen(inferred if proposed else pen)
                 painter.drawLine(QPointF(a[0], -a[1]), QPointF(b[0], -b[1]))
+                if focus_pair and start is focus_pair[1] and end is focus_pair[2]:
+                    for letter, pad in zip("AB", (start, end)):
+                        if not dlg.others.isChecked() and not pad.on(dlg.layer_index):
+                            continue
+                        color = _WARNING if proposed else "#80dcff"
+                        halo(pad.centre, "#101d29", 11.5)
+                        halo(pad.centre, color, 10)
+                        painter.save()
+                        pos = painter.worldTransform().map(QPointF(pad.centre[0], -pad.centre[1]))
+                        painter.resetTransform()
+                        painter.setPen(Qt.NoPen)
+                        painter.setBrush(QColor("#101d29"))
+                        painter.drawEllipse(pos+QPointF(14, -14), 9, 9)
+                        painter.setPen(QColor(color))
+                        painter.drawText(QRectF(pos.x()+5, pos.y()-23, 18, 18), Qt.AlignCenter, letter)
+                        painter.restore()
         if dlg.mode == "draw" and dlg.guides.isChecked():
-            for pad in dlg.endpoints.values():
+            for pad in (focus_pair[1:] if isolated else dlg.endpoints.values()):
                 if (pad.on(dlg.layer_index) and (not self._focus or pad.net_id in self._focus)
                         and dlg.board.can_route(pad.net_id, dlg.layer_index)
                         and (dlg.start is None or pad.net_id == dlg.net)):
@@ -292,6 +315,8 @@ class ManualView(BoardView):
                 pushed = (dlg.drag and proposal.ok and wire not in {w for w, _ in dlg.multi})
                 painter.setPen(_pen("#4cc5ff" if pushed else color, max(2.4 / scale, width)))
                 painter.drawPath(_path(points))
+            if proposal.via is not None:
+                halo(proposal.via.centre, color, max(5, proposal.via.radius * scale))
             if not proposal.ok or proposal.limited:
                 halo(dlg.cursor_mm, _STOP if not proposal.ok else _WARNING)
                 if (blocker := getattr(dlg.editor._check, "last_blocker", None)) is not None:
@@ -351,7 +376,7 @@ class ManualDialog(QDialog):
 
     def __init__(self, editor, parent=None, validate=None):
         super().__init__(parent)
-        self.setWindowTitle("Astra 34  ·  Controle manual")
+        self.setWindowTitle("Astra 41  ·  Controle manual")
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.setObjectName("manual30")
         self.setStyleSheet(_STYLE)
@@ -376,6 +401,7 @@ class ManualDialog(QDialog):
         self._hover_timer.timeout.connect(lambda: self.hover(self._hover_pos))
         self._validating = False
         self._first_show = True
+        self._focus36 = None
         self._build()
         self._sync_guides()
         self.open_pairs = self.pending_pairs
@@ -412,7 +438,7 @@ class ManualDialog(QDialog):
         root.addWidget(bar)
         self.draw_button = self._button("Traçar", lambda: self.set_mode("draw"), "T  ·  Começar num pad pendente ou selecionar um segmento existente", toggle=True)
         self.move_button = self._button("Mover", lambda: self.set_mode("move"), "M  ·  Selecionar ou arrastar um trecho", toggle=True)
-        self.via_button = self._button("Via", self.layer_menu, "V  ·  Mudar de camada com uma via")
+        self.via_button = self._button("Via", self.layer_menu, "V  ·  Mudar de camada ou sugerir uma via próxima ao cursor")
         self.lock_button = self._button("Fixar trilha", self.toggle_lock, "L  ·  Proteger ou liberar toda a trilha selecionada")
         self.delete_button = self._button("Excluir", self.remove, "Delete  ·  Remover o segmento ou a via manual")
         self.rebuild_button = self._button("Reconstruir", self.rebuild, "R  ·  Simplificar entre os pontos fixos mais próximos")
@@ -422,16 +448,27 @@ class ManualDialog(QDialog):
                        self.rebuild_button, self.delete_button, self.undo_button, self.redo_button):
             tools.addWidget(button)
         tools.addStretch()
+        self.nav_button = self._button("Pendências", self._toggle_navigator,
+                                       "Ctrl+F  ·  Buscar por rede, componente ou pad", toggle=True)
+        tools.addWidget(self.nav_button)
         tools.addWidget(self._button("Enquadrar", self.fit, "F  ·  Exibir toda a placa"))
         body = QHBoxLayout()
         body.setSpacing(0)
         root.addLayout(body, 1)
         self.view = ManualView(self)
+        self.navigator = PendingNavigator(self)
+        self.nav_button.toggled.connect(self._display_navigator)
+        body.addWidget(self.navigator)
         body.addWidget(self.view, 1)
         panel = QFrame()
         panel.setObjectName("controls")
-        panel.setFixedWidth(254)
-        body.addWidget(panel)
+        scroll = QScrollArea()
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFixedWidth(274)
+        scroll.setWidget(panel)
+        body.addWidget(scroll)
         col = QVBoxLayout(panel)
         col.setContentsMargins(15, 14, 15, 12)
         col.setSpacing(5)
@@ -540,10 +577,45 @@ class ManualDialog(QDialog):
             label += f" · {len(self.inferred)} inferida(s)"
         self.guides.setText(label + (" · rever planos" if origins.stale() else ""))
         self.guides.setEnabled(bool(self.pending_pairs))
+        self.navigator.sync()
         self.view.viewport().update()
 
+    def _display_navigator(self, visible):
+        self.navigator.setVisible(visible)
+        self._describe(self.selection or self.snap)
+        self.layout().activate()
+        self.view.highlight()
+        self.view.viewport().update()
+        if not visible:
+            self.view.setFocus()
+
+    def _toggle_navigator(self):
+        if self.nav_button.isChecked() and self.navigator.search.isEnabled():
+            self.navigator.search.setFocus()
+
+    def _find_pending(self):
+        self.nav_button.setChecked(True)
+        self._toggle_navigator()
+        self.navigator.search.selectAll()
+
+    def request_focus36(self, focus):
+        if self._first_show:
+            self._focus36 = focus
+            return
+        if "pads" in focus:
+            self.nav_button.setChecked(True)
+            found = self.navigator.focus_pair(focus["pads"])
+        elif "wire" in focus:
+            found = focus_trace(self, focus["wire"], focus.get("segment"))
+        else:
+            found = False
+        if not found:
+            self._message("A indicação não está no rascunho atual. Confira a revisão da placa.", _WARNING)
+
     def _shortcuts(self):
-        for key, action in (("T", lambda: self.set_mode("draw")), ("M", lambda: self.set_mode("move")),
+        for key, action in (("Ctrl+F", self._find_pending), ("F3", lambda: self.navigator.advance(1)),
+                            ("Shift+F3", lambda: self.navigator.advance(-1)),
+                            ("T", lambda: self.set_mode("draw")), ("M", lambda: self.set_mode("move")),
                             ("B", self.alternate.toggle), ("F", self.fit), ("V", self.layer_menu),
                             ("Ctrl+0", self.fit), ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo),
                             ("Ctrl+Shift+Z", self.redo), ("Backspace", self.back), ("Esc", self.stop),
@@ -559,6 +631,9 @@ class ManualDialog(QDialog):
     def _initial_fit(self):
         self.fit()
         self._guide()
+        if self._focus36 is not None:
+            focus, self._focus36 = self._focus36, None
+            self.request_focus36(focus)
 
     def fit(self):
         self.view.fit()
@@ -608,7 +683,9 @@ class ManualDialog(QDialog):
             return frozenset([self.net])
         if self.multi:
             return frozenset(self.editor.result.wire_net[w] for w, _ in self.multi)
-        return frozenset([self.selection.net]) if self.selection else frozenset()
+        if self.selection:
+            return frozenset([self.selection.net])
+        return frozenset([self.navigator.pair[0]]) if self.navigator.pair else frozenset()
 
     def _clear_selection(self):
         self.selection = self.node = self.box = None
@@ -616,6 +693,7 @@ class ManualDialog(QDialog):
 
     def _controls(self):
         active = self.start is not None
+        self.navigator.controls()
         self.layers.setCurrentIndex(self.layer_index)
         self.layers.setEnabled(not active)
         self.layers.setToolTip("Durante o traçado, use V ou o botão direito." if active else "Escolha a camada de trabalho")
@@ -652,6 +730,13 @@ class ManualDialog(QDialog):
             self.net_detail.setText(f"{len(wires)} trilha(s) · {len(wires & self.editor.locks)} protegida(s)")
             return
         net = self.net if self.start is not None else hit.net if hit else None
+        if net is None and self.navigator.pair:
+            net, a, b = self.navigator.pair
+            name = self._name(net)
+            self.net_value.setToolTip(name)
+            self.net_value.setText(self.net_value.fontMetrics().elidedText(name, Qt.ElideMiddle, 218))
+            self.net_detail.setText(f"Guia A → B   ·   {_mm(self.editor.width(net))} mm")
+            return
         if net is None:
             self.net_value.setText("—")
             self.net_value.setToolTip("")
@@ -1068,13 +1153,54 @@ class ManualDialog(QDialog):
             action = menu.addAction(title)
             action.setData(i)
             action.setEnabled(allowed)
+        probe_actions = {}
+        if self.start is not None:
+            menu.addSeparator()
+            nearby = menu.addMenu("Sugerir via próxima")
+            nearby.setObjectName("layers")
+            for i, title, allowed in self._layer_options():
+                if allowed:
+                    probe_actions[nearby.addAction(title)] = i
+            nearby.setEnabled(bool(probe_actions))
         if pos is None:
             pos = self.view.viewport().mapToGlobal(
                 self.view.mapFromScene(QPointF(self.cursor_mm[0], -self.cursor_mm[1])))
         chosen = menu.exec(pos)
         menu.deleteLater()
-        if chosen is not None:
+        if chosen in probe_actions:
+            self.suggest_via(probe_actions[chosen])
+        elif chosen is not None and chosen.data() is not None:
             self.change_layer(chosen.data())
+
+    def suggest_via(self, layer):
+        if self.drag or self.start is None or self.box:
+            return
+        self._hover_timer.stop()
+        point = self.snap.point if self.snap else self.cursor_mm
+        proposal = nearby_via(self.editor, self.net, self.layer_index, layer,
+                              self.start, point, **self._angles())
+        if not proposal:
+            self.view.preview()
+            self._message("Nenhuma via válida nas posições testadas. Tente outro ponto ou camada.", _WARNING)
+            return
+        x, y = proposal.via.centre
+        delta = math.dist(point, proposal.via.centre)
+        self.view.preview(proposal)
+        self.view.viewport().repaint()
+        text = (f"Camada de destino · {self.layer_name(layer)}\n"
+                f"Centro da via · X {_mm(x)}   Y {_mm(y)} mm\n"
+                f"Deslocamento em relação ao cursor · {_mm(delta)} mm\n\n"
+                "A verificação local aprovou a via e a chegada até ela. "
+                "O caminho até o próximo terminal ainda precisa ser traçado. Inserir a via?")
+        accepted = QMessageBox.question(self, "Via próxima · prévia", text,
+                                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        # Only the exact preview can be committed. Moving the pointer or
+        # changing the design invalidates that transaction.
+        self.view.preview()
+        if accepted == QMessageBox.Yes:
+            self._place(proposal, proposal.via.centre, layer)
+        else:
+            self._message("Sugestão descartada. Continue o traçado.")
 
     def change_layer(self, layer):
         if self.start is None:

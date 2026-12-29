@@ -17,10 +17,10 @@ _LOCAL = "local"  # outside the MCP channel namespace, never a directory name
 _PHASE = {"base":"Placa aberta","proposal":"Proposta • não salva","ready":"Aguardando revalidação",
           "running":"Busca em andamento","stopping":"Parada solicitada","saved":"Cópia salva",
           "discarded":"Proposta descartada","failed":"Busca sem proposta"}
-_BUSY = {"open":"Abrindo outra placa…","propose":"Simulando edição…","finish":"Revalidando resultado…",
+_BUSY = {"start36":"Analisando a cópia · finalize a revisão no OpenCode…","open":"Abrindo outra placa…","propose":"Simulando edição…","finish":"Revalidando resultado…",
          "route_one":"Traçando e validando a ligação…","space":"Medindo espaço livre…","diagnose":"Examinando bloqueios…",
          "start":"Preparando busca…","save":"Salvando em cópia…"}
-_QUERY = dict(nets="Redes",pads="Pads",components="Componentes",traces="Trilhas",vias="Vias",
+_QUERY = dict(review36="Revisão estética",picture36="Imagem da placa",nets="Redes",pads="Pads",components="Componentes",traces="Trilhas",vias="Vias",
               space="Espaço livre",diagnose="Bloqueios",configure="Parâmetros da sessão",
               pending="Pendências",rules="Regras",obstacles="Obstáculos",json="JSON exportado")
 _STYLE = """

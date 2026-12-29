@@ -51,6 +51,8 @@ def apply(ctx):
     for layer in ctx.layers:
         layer.state._feedback34 = costs.get(layer.index)
     observed, recurrent, priced, stale, size, peak = report
+    if getattr(getattr(ctx, 'options', None), 'gestao38', False):
+        ctx._recurring38 = bool(recurrent)
     if ctx.events is not None:
         ctx.events(dict(type="drc_feedback34", variant=ctx.variant, round=ctx.rounds,
                         observed=observed, recurrent=recurrent, priced=priced,
@@ -59,8 +61,10 @@ def apply(ctx):
 
 def add_cost(pmap, state, net, pen, no_pen):
     """Use only the temporary A* cost vector, after repulsion and residual flow."""
-    rows = state._feedback34.get(net)
-    if rows:
+    for source in (getattr(state, "_feedback34", None), getattr(state, "_tolls39", None)):
+        rows = source and source.get(net)
+        if not rows:
+            continue
         if pen is no_pen:
             pen = np.zeros(pmap.num_edges)
         Feedback34.add(pen, rows, [_edge(pmap, gate) for gate, _, _ in rows])

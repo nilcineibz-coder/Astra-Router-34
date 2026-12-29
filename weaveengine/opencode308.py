@@ -111,7 +111,7 @@ def _storage(root, directory):
     digest = hashlib.sha256((os.path.normcase(str(Path(root).resolve())) + "\0"
                              + os.path.normcase(os.path.normpath(directory))).encode()).hexdigest()
     local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share")
-    return local / "Astra34" / "links34" / (digest + ".json")
+    return local / "Astra41" / "links41" / (digest + ".json")
 
 
 def _read(path):
@@ -137,7 +137,7 @@ def _write(path, record):
 
 
 def _name(record):
-    return "astra34_" + record["id"]
+    return "astra41_" + record["id"]
 
 
 def _label(record):

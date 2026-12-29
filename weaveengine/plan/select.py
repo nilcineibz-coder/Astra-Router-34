@@ -11,10 +11,14 @@ def select(ctx: Context, cands: dict[int, list[Candidate]]) -> dict[int, int]:
     """Iterated conditional modes with random restarts. Returns wire id -> candidate index."""
     params = ctx.params
     ids = ordered(ctx, (w for w, cs in cands.items() if cs))
+    from weaveengine.plan import coordinator37
+    coordinated = coordinator37.enabled(ctx)
     if not ids:
+        if coordinated and ctx.unrouted:
+            return coordinator37.prepare(ctx, cands, max(l.pmap.num_edges for l in ctx.layers), {})
         return {}
     from weaveengine.plan.residual import scores
-    costs = scores(ctx, cands, ids)
+    costs = None if coordinated else scores(ctx, cands, ids)
     rng = random.Random(ctx.seed)
 
     # Sparse conflict table between candidates of different connections that share a gate.
@@ -53,6 +57,10 @@ def select(ctx: Context, cands: dict[int, list[Candidate]]) -> dict[int, int]:
 
     # Gates as one number over all layers, and what each holds before this selection.
     width = max(layer.pmap.num_edges for layer in ctx.layers)
+    if coordinated:
+        # One owner for forecast reservations and candidate choice, with no
+        # second ICM, bus assignment or reserve21 overwriting its decisions.
+        return coordinator37.prepare(ctx, cands, width, conflict)
     held = [x for layer in ctx.layers for x in layer.state.load[:layer.pmap.num_edges].tolist() + [0.0] * (width - layer.pmap.num_edges)]
     cap = [x for layer in ctx.layers for x in layer.state.cap[:layer.pmap.num_edges].tolist() + [0.0] * (width - layer.pmap.num_edges)]
     keys = {w: [[c.layer * width + g for g in c.path.gates] for c in cands[w]] for w in ids}

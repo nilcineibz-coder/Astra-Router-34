@@ -4,10 +4,11 @@ import hashlib
 from pathlib import Path
 
 RUNTIME_FIELDS = {
+    'modo_completude', 'completude_minutos',
     'negociacao_adicional_min', 'workers', 'dados_frios_ssd', 'gpu_compute',
     'gpu_drawing', 'show_outlines', 'show_names', 'search_time_limit',
     'optimization_time_limit', 'connection_target', 'time_limit',
-    'humanizacao', 'humanizacao_respiro', 'humanizacao_curvas', 'humanizacao_barramentos', 'humanizacao_restricoes', 'humanizacao_pads',
+    'humanizacao', 'faixas37', 'humanizacao_respiro', 'humanizacao_curvas', 'humanizacao_barramentos', 'humanizacao_restricoes', 'humanizacao_pads',
     'humanizacao_vias', 'humanizacao_alimentacao',
     # Only ranks future search proposals. Saved geometry, gate IDs and rules are independent of it.
     'campo_congestionamento',
@@ -17,7 +18,8 @@ RUNTIME_FIELDS = {
 
 
 def compatible_settings(settings):
-    return {key: value for key, value in asdict(settings).items() if key not in RUNTIME_FIELDS}
+    return {key: value for key, value in asdict(settings).items() if key not in RUNTIME_FIELDS
+            and not (key == "max_ripup_rounds" and settings.execution_mode == "phased")}
 
 
 def stamp_resume(state, baseline, dsn, settings):
@@ -69,6 +71,7 @@ def verify_resume(dsn, settings, state):
         saved.setdefault(name, getattr(defaults, name))
     # Older native searches had no layer balancing. Legacy DSN routing is unaffected.
     saved.setdefault('fluxo_residual', False)
+    saved.setdefault('coordenacao37', False)
     saved.setdefault('geometria_incremental', False if getattr(dsn, 'uid', None) else settings.geometria_incremental)
     saved.setdefault('balanceamento_camadas', False if getattr(dsn, 'uid', None) else settings.balanceamento_camadas)
     saved.setdefault('recuperacao_local', False)
@@ -76,6 +79,8 @@ def verify_resume(dsn, settings, state):
     for name in ('relaxamento_regional', 'proteger_planos', 'ganho_liquido', 'saidas_alternativas'):
         saved.setdefault(name, False)
     saved.pop('negociacao_adicional_min', None)
+    if settings.execution_mode == "phased":
+        saved.pop("max_ripup_rounds", None)
     for name in ('negociacao_mesmo_bloqueio', 'negociacao_bloqueios_diferentes'):
         saved.setdefault(name, getattr(defaults, name))
     for name in ('via_cost_factor', 'max_vias', 'layer_cost', 'fanout_reach', 'acabamento', 'respiro',

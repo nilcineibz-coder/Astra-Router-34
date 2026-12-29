@@ -112,6 +112,75 @@ def _isolated(base):
     return candidate
 
 
+def _surface_sweep39(candidate, groups, terminals, roots, pads, first_wire, check, metrics):
+    """Try a bounded batch on the real pad faces, even on a rootless resume.
+
+    A short edge can be absent from the chosen tree. Only consume a queue
+    root if its actual endpoints match. Never attribute a bridge between two
+    isolated pins to the distant rail they still need to reach.
+    """
+    from weaveengine._core import surface_pairs39, surface_paths39
+    from weaveengine.realize.local_check import LocalCheck
+
+    board = candidate.board
+    rows = [(n, group, pid, xy, layers)
+            for n, parts in groups if n not in board.plane_nets
+            for part in parts if part for group in (min(part),)
+            for pid in part if pid in terminals
+            for net, xy, layers in (terminals[pid],) if net == n and layers]
+    pairs = surface_pairs39(rows, regional.FOCUS_RADIUS, check)
+    metrics.update(surface_pairs39=len(pairs), surface_checked39=0, surface_proposed39=0)
+    if not pairs:
+        return []
+    linked = {(n, min(a, b), max(a, b)): w for w, n, a, b in roots}
+    check()
+    local = LocalCheck(candidate)
+    patches = []
+    known = {}
+    for src, dst, layer in pairs:
+        check()
+        net = pads[src].net_id
+        if not board.can_route(net, layer):
+            continue
+        if net in known and witnessed([(net, src, dst)], known[net]):
+            continue
+        a, b = (local.entries[("pad", pid, layer)].shape for pid in (src, dst))
+        if (a.geom_type != "Polygon" or b.geom_type != "Polygon" or a.is_empty or b.is_empty
+                or len(a.exterior.coords) > 4096 or len(b.exterior.coords) > 4096):
+            continue
+        width = board.rules.drawn(net)
+        wire = first_wire + len(patches)
+        for points in surface_paths39(list(a.exterior.coords), list(b.exterior.coords), width):
+            check()
+            metrics["surface_checked39"] += 1
+            if not (a.contains(Point(points[0])) and b.contains(Point(points[-1]))):
+                continue
+            item = local.track(("trace", wire), layer, net, points, width)
+            if item is None or not local.allows_copper(item):
+                continue
+            root = linked.get((net, src, dst))
+            owners = [] if root is None else [root]
+            tracks = ((wire, net, layer, tuple(points), (src, dst)),)
+            copper = (Obstacle(item.shape, net_id=net, layers=frozenset({layer})),)
+            details = dict(signal_contact="pad", net=net, witnesses=[src, dst], roots=owners,
+                           level="Bom", bounds=item.shape.bounds, tracks=1, vias=0, triangles=0,
+                           surface39=True, contact_points39=points, contact_layer39=layer)
+            patch = regional.Patch(frozenset(owners), tracks, (), (), copper, details)
+            trial = regional.output(_isolated(candidate), (patch,))
+            proof = copper_access(trial, net, check)["groups"]
+            if not witnessed([(net, src, dst)], proof):
+                continue
+            known[net] = proof
+            regional.output(candidate, (patch,))
+            local.put(item)
+            patches.append(patch)
+            metrics["surface_proposed39"] += 1
+            break
+        if len(patches) >= 4:
+            break
+    return patches
+
+
 _KINDS33 = ("pad", "via", "trace", "fixed_trace", "fixed_via")
 
 
@@ -296,21 +365,30 @@ def _search(live, base, job, pads, conns, ids, check, metrics, *, _guide20=None,
     return None
 
 
-def propose(live, base, check, deadline, metrics, *, schedule=None, focus_roots33=None):
+def propose(live, base, check, deadline, metrics, *, schedule=None, focus_roots33=None,
+            visit38=None):
     """Attach only new regional copper. Restore derives pending roots from the patch list."""
     from weaveengine._core import reconnect_plan
     from weaveengine.realize.relax import copper_length
 
     kept = base.kept
-    if not (kept and base.board.native_easyeda and live.options.regional_recovery) or monotonic() >= deadline:
+    if monotonic() >= deadline:
+        return None
+    if not (kept and base.board.native_easyeda and live.options.regional_recovery):
+        if visit38 is not None:
+            metrics["remaining"] = 0
         return None
     if base.stats.get("physical_repairs") or kept.get("violations"):
+        if visit38 is not None:
+            metrics["remaining"] = 0
         return None  # Leave any topology needing physical reconciliation to the regular replay.
     # Older checkpoints appended fanout and regional legs to the topology's
     # line dictionary. They already have their own physical representation.
     fixed = set(base.stats.get("fanout_wires", ())) | set(base.stats.get("regional_wires", ()))
     topology = {w: line for w, line in kept["lines"].items() if w in kept["wire_net"] and w not in fixed}
     if not topology.keys() <= base.wire_layer.keys():
+        if visit38 is not None:
+            metrics["remaining"] = 0
         return None
     snap = kept["snapshot"]
     frozen = snap.get("regional_patches", ())
@@ -352,13 +430,34 @@ def propose(live, base, check, deadline, metrics, *, schedule=None, focus_roots3
     metrics.update(counts)
     if focus_roots33 is not None:
         jobs = [job for job in jobs if job[0] in focus_roots33]
-    if not jobs or (metrics.get("prefer_replay") and not counts.get("nonisolated_due")):
-        return None
     candidate = _isolated(base)
     next_wire, next_pad = snap["next"]
     next_wire = max(next_wire, max(base.polylines, default=0) + 1)
     next_pad = max(next_pad, max((p.pad_id + 1 for p in (*base.board.pads, *base.vias)), default=0))
     patches = []
+    if (getattr(live.options, "gestao39", False) and focus_roots33 is None
+            and not metrics.get("offset", 0) and (schedule is None or visit38 is not None)):
+        runtime = getattr(getattr(live, "search_observer", None), "runtime", None)
+        version = runtime.commands.get("fill_best") if runtime is not None else None
+        if version is None or getattr(live, "_surface_version39", None) != version:
+            try:
+                patches = _surface_sweep39(candidate, groups, terminals, roots, pads, next_wire, budget, metrics)
+            except regional.Expired:
+                metrics["expired"] += 1
+                return None
+            except GEOSException:
+                # A failed geometric probe is never a partial commit.
+                candidate = _isolated(base)
+                metrics["surface_error39"] = True
+            live._surface_version39 = version
+    if patches:
+        # No entries of the ordinary recovery page were consumed. A rejected
+        # trial cannot starve those jobs or make us retry the same proposal.
+        jobs = []
+        metrics["attempted"] += len(patches)
+        next_wire += len(patches)
+    elif not jobs or (metrics.get("prefer_replay") and not counts.get("nonisolated_due")):
+        return None
     from weaveengine._core import donor_order
     guides = getattr(live, "_guides20", ())
     metrics.update(donor_windows20=0, branch_windows20=0)
@@ -366,16 +465,21 @@ def propose(live, base, check, deadline, metrics, *, schedule=None, focus_roots3
     from weaveengine._core import rescue21
     metrics.update(reverse_attempts21=0, reverse_patches21=0)
     dynamic = getattr(live.options, "reconexao_dinamica33", False)
+    # Each local map already limits its search to at most 25,000 expansions.
+    # In supervised mode only the shared search deadline can cut a task short.
+    global_only = getattr(live.options, "gestao38", False)
     tap_grid = []
     if dynamic:
         metrics.update(copper_attempts33=0, copper_bridges33=0, copper_unproven33=0, copper_closed33=0)
     for index, guide_index in donor_order(jobs, guides):
         job = jobs[index]
         check()
+        if visit38 is not None and (monotonic() >= deadline or not visit38(index)):
+            break
         if job[0] is not None and job[0] not in candidate.unrouted:
             metrics["attempted"] += 1
             continue
-        until = min(deadline, monotonic() + regional.SECONDS)
+        until = deadline if global_only else min(deadline, monotonic() + regional.SECONDS)
 
         def within():
             check()
@@ -417,7 +521,7 @@ def propose(live, base, check, deadline, metrics, *, schedule=None, focus_roots3
             patch = None
         if patch is None and mode and mode[0]["retry"] and mode[0]["enabled"] and mode[0]["maps"]>maps:
             check()
-            until = min(deadline, monotonic() + regional.SECONDS)
+            until = deadline if global_only else min(deadline, monotonic() + regional.SECONDS)
             mode[0]["retries"] += 1
             live.options._harmonic_run = (mode[0],mode[1],True)
             try:

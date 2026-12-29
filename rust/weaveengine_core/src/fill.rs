@@ -160,6 +160,68 @@ impl FillSchedule {
         }
     }
 
+    /// One worker visits one page per round or per explicit transition.
+    /// Round numbers can reset when a new negotiation cycle starts. Only a
+    /// physical gain (or newly eligible tasks) warrants retrying old contacts.
+    fn bridge_due38(
+        &mut self,
+        valid: usize,
+        round: usize,
+        variant: i64,
+        workers: Vec<i64>,
+        source: &str,
+        transition: bool,
+    ) -> Option<usize> {
+        if workers.iter().max() != Some(&variant) {
+            return None;
+        }
+        let entry = self.bridge_plateau.get_or_insert((valid, round, Some(0)));
+        if valid != entry.0 {
+            if valid > entry.0 {
+                self.sweep.improved();
+            } else {
+                self.sweep = Default::default();
+            }
+            entry.0 = valid;
+            entry.2 = Some(0);
+        }
+        if self.bridge_source != source {
+            self.bridge_source = source.to_owned();
+            entry.2.get_or_insert(0);
+        }
+        self.sweep.limit38.get_or_insert(4);
+        if !transition && round == entry.1 {
+            return None;
+        }
+        entry.1 = round;
+        entry.2
+    }
+
+    fn advance_bridges38(&mut self, indices: Vec<usize>, remaining: usize) -> bool {
+        let attempted = self.sweep.visited38(&indices);
+        if let Some((_, _, cursor)) = &mut self.bridge_plateau {
+            *cursor = cursor.and_then(|n| (attempted < remaining).then_some(n + attempted));
+            return cursor.is_some();
+        }
+        false
+    }
+
+    /// A submission is not a gain. The caller supplies the controller's
+    /// electrical verdict, or zero if no candidate was produced.
+    fn outcome38(&mut self, gain: usize) -> usize {
+        let limit = self.sweep.limit38.get_or_insert(4);
+        *limit = if gain > 0 {
+            (*limit * 2).min(16)
+        } else {
+            (*limit / 2).max(4)
+        };
+        *limit
+    }
+
+    fn batch_size38(&self) -> usize {
+        self.sweep.limit38.unwrap_or(4)
+    }
+
     /// Route from a smaller disconnected component towards a larger one.
     /// Prefer components offering many possible landings and shared by
     /// several pending roots. The normal global commit ordering is unchanged.
@@ -305,6 +367,24 @@ impl FillSchedule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn supervised_pages_follow_validated_gains_and_ignore_cycle_resets() {
+        let mut p = FillSchedule::new();
+        assert_eq!(p.bridge_due38(50, 101, 0, vec![0, 1], "a", true), None);
+        assert_eq!(p.bridge_due38(50, 101, 1, vec![0, 1], "a", false), None);
+        assert_eq!(p.bridge_due38(50, 101, 1, vec![0, 1], "a", true), Some(0));
+        assert_eq!(p.batch_size38(), 4);
+        assert_eq!(p.outcome38(1), 8);
+        assert_eq!(p.outcome38(2), 16);
+        assert_eq!(p.outcome38(1), 16);
+        assert_eq!(p.outcome38(0), 8);
+        assert_eq!(p.outcome38(0), 4);
+        assert_eq!(p.outcome38(0), 4);
+        assert!(!p.advance_bridges38(vec![], 0));
+        assert_eq!(p.bridge_due38(50, 1, 1, vec![1], "a", true), None);
+        assert_eq!(p.bridge_due38(51, 1, 1, vec![1], "b", true), Some(0));
+    }
 
     #[test]
     fn bridges_are_bounded_and_prefer_shared_actual_targets() {

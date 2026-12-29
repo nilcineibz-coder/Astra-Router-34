@@ -1,4 +1,4 @@
-# Astra Router · Model 34
+# Astra Router · Model 41
 
 **Operator’s manual** · English · [Português (Brasil)](manual-pt-BR.md) · [Windows installation](../README.md)
 
@@ -14,8 +14,8 @@ If Astra is already installed, skip to the first routing exercise. To run from s
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
 $env:PYO3_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
-cargo build --release --locked --manifest-path rust\weaveengine_core\Cargo.toml --target-dir build34
-Copy-Item -LiteralPath .\build34\release\_core.dll -Destination .\weaveengine\_core.pyd
+cargo build --release --locked --manifest-path rust\weaveengine_core\Cargo.toml --target-dir build41
+Copy-Item -LiteralPath .\build41\release\_core.dll -Destination .\weaveengine\_core.pyd
 ```
 
 ## 1. Route your first board in five steps
@@ -71,6 +71,20 @@ Search ends when it reaches the first active target. The engine may also finish 
 - **Acabamento final** (Final cleanup). For EasyEDA, enable **Acabamento** (Finishing) and **Humanizar o traçado final** (Refine the final layout). See **Acabamento avançado** for bend, parallelism and via alignment settings.
 
 Click **Salvar configuração do projeto**. The `.weaveengine.json` file sits alongside the input file and may include a board identifier in its name. Settings are locked while the router runs.
+
+### Completion mode
+
+Open **Configuração do roteamento → Metas e fases → Modo completude** to choose how Astra responds when the number of verified connections stops growing.
+
+- **Mediante solicitação** (default) asks before switching. Search continues while there is work to do. Progress cancels a stale invitation. Decline or close it to skip recovery for this run. Once general strategies run out, Astra waits up to 60 seconds or the remaining search time, whichever is shorter.
+- **Automático** starts individual recovery without a prompt when the trigger is met.
+- **Tempo máximo no modo** defaults to 30 minutes. Recovery uses only the remaining search budget. An ongoing check may finish later. The finishing budget stays separate.
+
+Astra looks for at least six completed rounds of the same variant with no validated gain in five minutes or at most one in ten. Exhausting the general strategies can trigger an earlier handoff. There must still be open connections, remaining search time and an unmet target.
+
+On a local EasyEDA phased search, Astra starts from the best accepted copper and focuses on one missing connection at a time. Each verified gain is saved as a local revision. If finishing fails validation, Astra keeps the last valid result.
+
+Automatic handoff requires a local session with restorable checkpoints. It excludes batch studies, finish-only jobs, ignored keep-outs and mandatory external plane validation. To start recovery separately on a compatible revision, use **Recuperação intensiva** (Ctrl+Alt+R).
 
 ## 4. Monitor and interpret results
 

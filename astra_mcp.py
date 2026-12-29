@@ -1,4 +1,4 @@
-"""Astra 34 local MCP entry point. Run with the supplied -I private interpreter."""
+"""Astra 41 local MCP entry point. Run with the supplied -I private interpreter."""
 import sys
 from pathlib import Path
 
@@ -23,8 +23,8 @@ def server(root=ROOT, *, http_port=None):
     from contextlib import asynccontextmanager, nullcontext, redirect_stdout
     import anyio
     from typing import Literal, Any
-    from pydantic import StrictInt
-    from mcp.server.fastmcp import FastMCP
+    from pydantic import StrictInt, StrictBool
+    from mcp.server.fastmcp import FastMCP, Image
     from mcp.types import ToolAnnotations
     from weaveengine.mcp_workspace30 import Workspace
     from guia_astra30 import INTRO, register
@@ -89,9 +89,9 @@ def server(root=ROOT, *, http_port=None):
             session_idle_timeout=1800, max_sessions=8, max_request_body_size=262144)
     if offered:
         options["lifespan"] = local_lifetime
-    mcp = FastMCP("Astra 34", log_level="WARNING", **options, instructions=(
+    mcp = FastMCP("Astra 41", log_level="WARNING", **options, instructions=(
         INTRO +
-        ("O Astra 34 pré-carrega a cópia compartilhada. Após guia(), consulte estado() "
+        ("O Astra 41 pré-carrega a cópia compartilhada. Após guia(), consulte estado() "
          "para confirmar placa, PCB e revisão. Se opened for verdadeiro, use essa placa "
          "sem reabri-la. Para trocar de cópia, use catalogo() e abrir() a pedido do operador. "
          if offered else "") +
@@ -119,7 +119,7 @@ def server(root=ROOT, *, http_port=None):
                         if not client and not _preload:
                             meta = mcp.get_context().session.client_params
                             client = meta.clientInfo.name if meta else "MCP"
-                        ws.live = LiveFeed(root, "stdio" if local else "HTTP", client or "Astra 34")
+                        ws.live = LiveFeed(root, "stdio" if local else "HTTP", client or "Astra 41")
                     except Exception:
                         # An unavailable local screen never invalidates a route.
                         pass
@@ -169,6 +169,43 @@ def server(root=ROOT, *, http_port=None):
         """JSON paginado. net é ID ou nome exato. layer é ID iniciado em zero. box em mm [xmin,ymin,xmax,ymax]. Siga next_offset até null. Limite de 1 a 200. Use pending para pendências e nets para grupos conectados. include_geometry inclui pontos de trilhas. Use proposal para inspecionar a proposta simulada."""
         return await asyncio.to_thread(call, "read", kind, revision, proposal, net=net, layer=layer, box=box,
                     offset=offset, limit=limit, include_geometry=include_geometry)
+
+    @mcp.tool(annotations=read)
+    async def revisar_estetica(revision: str, net: StrictInt | str | None = None,
+                               layer: StrictInt | None = None, box: list[float] | None = None,
+                               limit: StrictInt = 20, proposal: str | None = None) -> dict[str, Any]:
+        """Classifique dobras e desvios no cobre realizado, com centro, área e IDs. Só trilhas inteiras no recorte em mm. Limite de 1 a 100. Leia protected_reason antes de intervir."""
+        return await asyncio.to_thread(call, "review36", revision, proposal, net=net, layer=layer, box=box, limit=limit)
+
+    @mcp.tool(annotations=read)
+    async def visualizar_placa(revision: str, layer: StrictInt | None = None, box: list[float] | None = None,
+                               net: StrictInt | str | None = None, pending: StrictBool = True,
+                               proposal: str | None = None) -> Image:
+        """Imagem PNG do cobre da base ou proposta. box em mm [xmin,ymin,xmax,ymax], origem inferior esquerda. Amarelo para alterações, rosa para trecho anterior e azul tracejado para pendências. Use consultar para medidas e planos."""
+        data = await asyncio.to_thread(call, "picture36", revision, proposal, layer=layer, box=box, net=net, pending=pending)
+        return Image(data=data,format="png")
+
+    @mcp.tool(annotations=staged)
+    async def recuperar_pendencias(revision: str, connections: list[StrictInt] | None = None,
+                                   seconds: StrictInt = 60, limit: StrictInt = 5,
+                                   allow_move: StrictBool = False, allow_vias: StrictBool = True,
+                                   polish: StrictBool = False) -> dict[str, Any]:
+        """Inicia recuperação em cópia local. IDs de pending opcionais. Limite 1 a 100, tempo de busca 1 a 900 s, validações podem terminar depois. Só com permissão mova vizinhas. polish acrescenta até 15 s de acabamento global em até 5 trilhas. Acompanhe e conclua com acompanhar_revisao."""
+        return await asyncio.to_thread(call, "start36", revision, "recover", connections=connections, seconds=seconds,
+                                       limit=limit, allow_move=allow_move, allow_vias=allow_vias, polish=polish)
+
+    @mcp.tool(annotations=staged)
+    async def otimizar_tracado(revision: str, wire: StrictInt | None = None,
+                               net: StrictInt | str | None = None, layer: StrictInt | None = None,
+                               box: list[float] | None = None, seconds: StrictInt = 15, limit: StrictInt = 5) -> dict[str, Any]:
+        """Inicia limpeza geométrica assistida. Escopo opcional por trilha, rede, camada ou retângulo em mm. Preserva grupos de pads e vias. Use de 1 a 60 s e de 1 a 20 trilhas. Finalize com acompanhar_revisao."""
+        return await asyncio.to_thread(call, "start36", revision, "quality", wire=wire, net=net, layer=layer,
+                                       box=box, seconds=seconds, limit=limit)
+
+    @mcp.tool(annotations=staged)
+    async def acompanhar_revisao(revision: str, acao: Literal["consultar","parar","concluir"]="consultar") -> dict[str, Any]:
+        """Consulte job36.done sem bloquear. Parar solicita interrupção cooperativa. Concluir após done devolve proposta ou relatório. Compare antes de salvar_copia mediante autorização. Descarte com descartar."""
+        return await asyncio.to_thread(call, "poll36", revision, acao)
 
     @mcp.tool(annotations=writes)
     async def exportar_json(revision: str, proposal: str | None = None, include_geometry: bool = True) -> dict[str, Any]:

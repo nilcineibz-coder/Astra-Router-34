@@ -2,6 +2,7 @@
 from copy import copy
 from math import dist
 from dataclasses import dataclass, replace
+from itertools import islice
 from time import monotonic
 
 import numpy as np
@@ -153,6 +154,11 @@ def choose(ctx, result, visited=frozenset(), eligible=None):
         recurrence = stalls.rows.get(wire, (None, 0, failures))[2] if stalls is not None else failures
         observations.append((wire, point, hint.capacity if hint else None, recurrence, failures >= 2))
     ranked = _core.congested_regions(observations, FOCUS_RADIUS)
+    if getattr(getattr(ctx, "options", None), "gestao40", False) and getattr(stalls, "early40", None):
+        # Preserve the native congestion ranking within each class. A
+        # confirmed occupying trace gives the solver a more useful target
+        # than a frontier that might only be blocked by a fixed pad.
+        ranked = sorted(ranked, key=lambda row: not bool(getattr(hints.get(row[0]), "blockers", ())))
     ctx._regional_priorities = {wire: (count, capacity, recurrence) for wire, count, capacity, recurrence in ranked}
     priority = {wire: len(ranked) - index + 1 for index, (wire, *_) in enumerate(ranked)}
     rows = [(w, a, b, priority.get(w, 0), placed) for w, a, b, _, placed in rows]
@@ -441,6 +447,8 @@ def via_moves(ctx, base, target, guide, area, owners=(), choke_layer=None):
 
     sites = getattr(ctx.layers[0].pmap, "sites", {}) if getattr(ctx, "layers", ()) else {}
     fixed = set(fixed_fanout_ids(base, "via"))
+    if getattr(ctx.options, "gestao40", False):
+        fixed.update(base.stats.get("manual_vias", ()))
     owner_sites = {pid for w in owners for pid in ctx.conns[w].sites}
     valid = [via for via in base.vias if via.pad_id in sites and sites[via.pad_id].active
              and not sites[via.pad_id].keep and via.pad_id not in fixed and via.net_id != target.net_id
@@ -463,6 +471,9 @@ def _move_via(ctx, base, target, guide, area, via):
     removed = frozenset(w for w in base.polylines if w in ctx.conns and (ctx.conns[w].parent or w) in owners)
     untouched = set().union(*(base.stats.get(key, ()) for key in
                               ("regional_wires", "local_necks", "humanization_widths", "fanout_wires")))
+    if getattr(ctx.options, "gestao40", False):
+        untouched.update(base.stats.get("manual_locks", ()))
+        untouched.update(int(w) for w, pins in base.stats.get("manual_pins", {}).items() if pins)
     other_sites = {p.pad_id for p in base.vias if p.pad_id != via.pad_id}
     if (removed & untouched or any(w not in base.wire_pads or other_sites.intersection(base.wire_pads[w])
                                   for w in removed)):
@@ -686,6 +697,13 @@ def proposals(ctx, base, selected, check):
             owners = {ctx.conns[w].parent or w for w in occupied}
     protected = (fixed_fanout_ids(base, "stub") | locked_roots(ctx)
                  | set(base.stats.get("local_necks", ())) | set(base.stats.get("humanization_widths", ())))
+    managed40 = getattr(ctx.options, "gestao40", False)
+    early40 = managed40 and target in getattr(getattr(ctx, "_regional_stalls", None), "early40", ())
+    if managed40:
+        protected.update(base.stats.get("manual_locks", ()))
+        protected.update(int(w) for w, pins in base.stats.get("manual_pins", {}).items() if pins)
+        if target in protected:
+            return
     roots = [target]
     removed = set()
     cuts = {}
@@ -765,16 +783,17 @@ def proposals(ctx, base, selected, check):
             ctx.events(dict(type="regional_cut_skipped", target=target, owner=wire, layer=hint.layer,
                             gate=hint.gate, reason="self_intersection" if not line.is_simple
                             else "no_safe_interval_at_choke"))
-    maximum = ctx.options.local_rules.maximum if ctx.options.local_rules is not None else 0
+    maximum = ctx.options.local_rules.maximum if ctx.options.local_rules is not None and not early40 else 0
     start = monotonic()
+    by_work = getattr(ctx.options, "gestao38", False)
 
     def within():
         check()
-        if monotonic() - start > SECONDS:
+        if not by_work and monotonic() - start > SECONDS:
             raise Expired()
 
     # First try the shortest group, then offer the blockers together with it.
-    if approach is None and base.board.native_easyeda and ctx.conns[target].net_id in base.board.plane_nets:
+    if not early40 and approach is None and base.board.native_easyeda and ctx.conns[target].net_id in base.board.plane_nets:
         from weaveengine.plan import plane_bridge
 
         try:
@@ -791,6 +810,12 @@ def proposals(ctx, base, selected, check):
             return
     from weaveengine.plan import shove29
     push = shove29.enabled(ctx, base.board)
+    if early40:
+        if not push:
+            return
+        shove29._emit(ctx, ctx.conns[target], "before_rip40",
+                      recurrence=getattr(ctx, "_repeats39", {}).get(target, 0),
+                      owners=sorted(owners), via_allowed=ctx.options.vias)
     layer29 = hint.layer if hint is not None else None
     used_dimensions = set()
     landings = None
@@ -801,20 +826,48 @@ def proposals(ctx, base, selected, check):
         used_dimensions.add(key)
         def batches():
             nonlocal landings
-            yield [target], set(), None, None
+            # Retry a recurring local cut as a group before probing the
+            # same single wire again. Still verify the complete boundary.
+            hits39 = getattr(ctx, "_repeats39", {}).get(target, 0) if level == 0 else 0
+            # An early request is a bounded attempt at existing dimensions,
+            # never a complete second regional negotiation. The ordinary
+            # stall counters and all subsequent fallback paths remain live.
+            if early40:
+                for proposal in islice(shove29.moves(ctx, base, ctx.conns[target], target_guide,
+                                                    area, owners, layer29, within), 4):
+                    yield [target], proposal.removed, proposal, None
+                within()
+                if ctx.options.vias:
+                    first = next(via_moves(ctx, base, ctx.conns[target], target_guide,
+                                           area, owners, layer29), None)
+                    if first is not None:
+                        combined = next(shove29.moves(ctx, base, ctx.conns[target], target_guide,
+                                                      area, owners, layer29, within, first), None)
+                        if combined is not None:
+                            yield [target], combined.removed, combined, None
+                        yield [target], first.removed, first, None
+                return
+            collective = hits39 >= 5 and len(roots) > 1
+            if collective:
+                yield roots, removed, None, None
+            push_first = hits39 >= 4 or (managed40 and push and hits39 >= 2)
+            if not push_first:
+                yield [target], set(), None, None
             if level == 0 and push:
-                for proposal in shove29.moves(ctx, base, ctx.conns[target], target_guide,
-                                              area, owners, layer29, within):
-                    if monotonic() - start > SECONDS * .4:
+                for index, proposal in enumerate(shove29.moves(ctx, base, ctx.conns[target], target_guide,
+                                                               area, owners, layer29, within)):
+                    if (index >= 4 if by_work else monotonic() - start > SECONDS * .4):
                         break
                     yield [target], proposal.removed, proposal, None
+            if push_first:
+                yield [target], set(), None, None
             moved = (via_moves(ctx, base, ctx.conns[target], target_guide, area, owners, hint.layer if hint else None)
                      if level == 0 else iter(()))
             if (first := next(moved, None)) is not None:
-                if push and monotonic() - start < SECONDS * .5:
-                    for proposal in shove29.moves(ctx, base, ctx.conns[target], target_guide,
-                                                  area, owners, layer29, within, first):
-                        if monotonic() - start > SECONDS * .55:
+                if push and (by_work or monotonic() - start < SECONDS * .5):
+                    for index, proposal in enumerate(shove29.moves(ctx, base, ctx.conns[target], target_guide,
+                                                                   area, owners, layer29, within, first)):
+                        if (index >= 4 if by_work else monotonic() - start > SECONDS * .55):
                             break
                         yield [target], proposal.removed, proposal, None
                 yield [target], first.removed, first, None
@@ -828,12 +881,16 @@ def proposals(ctx, base, selected, check):
                     landings = _plane_landings(base, ctx.conns[target], area, next_pin, within, limit=4)
                 if landings:
                     yield [target], set(), None, landings[0]
-            if len(roots) > 1:
+            if len(roots) > 1 and not collective:
                 yield roots, removed, None, None
             if landings:
                 for landing in landings[1:]:
                     yield [target], set(), None, landing
-            for move in moved:
+            # One window holds the other variants at a barrier. Bound its local
+            # neighborhood by proposals so that peers can return to negotiation.
+            for index, move in enumerate(moved):
+                if by_work and index >= 7:  # first plus seven more nearby alternatives
+                    break
                 yield [target], move.removed, move, None
 
         for batch, rip, move, landing in batches():

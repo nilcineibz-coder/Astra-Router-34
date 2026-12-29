@@ -26,6 +26,8 @@ pub(crate) struct Sweep {
     clock: u64,
     previous: u64,
     batch: Vec<Key>,
+    // None keeps the original four-job pages for unsupervised searches.
+    pub(crate) limit38: Option<usize>,
 }
 
 impl Sweep {
@@ -39,6 +41,22 @@ impl Sweep {
             self.clock += 1;
             self.last.insert(key, self.clock);
         }
+    }
+
+    /// Donor guides can reorder a page. A local interruption must leave
+    /// every unvisited identity in the queue, even before the last attempt.
+    pub(crate) fn visited38(&mut self, indices: &[usize]) -> usize {
+        let mut visited = BTreeSet::new();
+        for &i in indices {
+            if let Some(&key) = self.batch.get(i) {
+                if visited.insert(key) {
+                    self.clock += 1;
+                    self.last.insert(key, self.clock);
+                }
+            }
+        }
+        self.batch.clear();
+        visited.len()
     }
 
     fn page(&mut self, counts: &mut Counts, mut jobs: Vec<Task>) -> Vec<Task> {
@@ -65,7 +83,7 @@ impl Sweep {
             "nonisolated_due",
             jobs.iter().filter(|job| job.4 != "isolated").count(),
         );
-        jobs.truncate(4);
+        jobs.truncate(self.limit38.unwrap_or(4));
         self.batch = jobs.iter().map(identity).collect();
         jobs
     }

@@ -1,5 +1,29 @@
 use super::*;
 
+#[test]
+fn guided_partial_page_preserves_unvisited_contacts_and_postpones_retries() {
+    let jobs: Vec<Task> = (0..20)
+        .map(|i| (Some(i), i, (1, 2), (1, 2), "contact"))
+        .collect();
+    let mut counts = Counts::new();
+    let mut sweep = Sweep::default();
+    let page = sweep.page(&mut counts, jobs.clone());
+    assert_eq!(page.len(), 4);
+    assert_eq!(sweep.visited38(&[3, 1, 3, 90]), 2);
+    sweep.limit38 = Some(8);
+    let page = sweep.page(&mut counts, jobs.clone());
+    assert_eq!(counts["remaining"], 18);
+    assert_eq!(page, [0, 2, 4, 5, 6, 7, 8, 9].map(|i| jobs[i]));
+    assert_eq!(sweep.visited38(&(0..8).collect::<Vec<_>>()), 8);
+    sweep.improved();
+    sweep.limit38 = Some(16);
+    let page = sweep.page(&mut counts, jobs.clone());
+    assert_eq!(counts["untried"], 10);
+    assert_eq!(page.len(), 16);
+    assert_eq!(&page[..10], &jobs[10..]);
+    assert_eq!(&page[10..12], &[jobs[3], jobs[1]]);
+}
+
 fn line(rows: &[(Id, Id, f64)]) -> Pads {
     rows.iter()
         .map(|&(id, net, x)| (id, (net, (x, 0.), vec![0])))

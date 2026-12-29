@@ -20,5 +20,5 @@ if __name__=='__main__':
         api.panel(root)
     except Exception as exc:
         (api.HERE/'erro_painel.log').write_text(traceback.format_exc(),encoding='utf8')
-        messagebox.showerror('Astra 20',str(exc))
+        messagebox.showerror('Astra 41',str(exc))
 

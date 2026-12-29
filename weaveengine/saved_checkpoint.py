@@ -39,6 +39,7 @@ def capture(source, settings, owner, notify):
         except Exception as error:
             notify(dict(type="note", text=f"Falha ao gravar a retomada no disco: {error}"))
         return False
+    publish.owner = owner
     token = _publisher.set(publish if owner else None)
     try:
         yield
