@@ -45,8 +45,9 @@ DESCRIPTIONS = {
     "search_time_limit": ("Tempo máximo de busca (minutos)", "Um único prazo para planejar, negociar sem limite de rodadas e recuperar pendências. Ao fim, a humanização parte do melhor resultado validado. Zero usa apenas a meta de ligações.", "Execution"),
     "connection_target": ("Meta de conexões válidas (%)", "Zero desliga a meta de conexões. Atingir esta porcentagem OU o tempo máximo encerra a busca por novas conexões e vias.", "Execution"),
     "optimization_time_limit": ("Tempo máximo de otimização (minutos)", "Zero desliga a otimização. Encurta trilhas e move ou remove vias existentes, preservando as conexões válidas.", "Execution"),
-    "modo_completude": ("Ao detectar saturação", "Na busca por fases de uma placa EasyEDA, tente as ligações restantes uma por vez. O modo automático dispensa confirmação. Mediante solicitação, o Astra pergunta antes de entrar.", "Execution"),
-    "completude_minutos": ("Tempo máximo no modo", "Usa o tempo restante da busca. O prazo de humanização é separado. Uma validação já iniciada pode terminar após o limite.", "Execution"),
+    "modo_completude": ("Ao detectar estagnação", "O Astra tenta recuperar uma ligação por vez. Escolha se deseja confirmar a entrada nesse modo.", "Execution"),
+    "estagnacao_minutos": ("Tempo sem novas ligações", "Cada nova ligação validada reinicia a contagem. Durante a negociação, o Astra também aguarda seis rodadas da mesma variante.", "Execution"),
+    "completude_minutos": ("Tempo máximo de recuperação", "A recuperação usa apenas o tempo restante da busca. A humanização tem tempo próprio. Uma validação já iniciada pode terminar após o limite.", "Execution"),
     "acabamento": ("Acabamento", "Limpa a geometria das trilhas do EasyEDA após a busca.", "Routing"),
     "humanizacao": ("Humanizar o traçado final", "Ajusta o cobre validado do EasyEDA dentro do tempo de otimização.", "Routing"),
     "respiro": ("Respiro legado", "Campo de compatibilidade das configurações anteriores.", "Routing"),
@@ -171,6 +172,7 @@ class Settings:
     connection_target: float = 100.0  # percentage; 0 disables the connection goal
     optimization_time_limit: float = 1.0  # minutes; 0 skips optimization
     modo_completude: str = "ask"
+    estagnacao_minutos: int = 15
     completude_minutos: int = 30
     easyeda_planos: str = "redes"
     layer_policies: list[dict] = field(default_factory=list)
@@ -386,7 +388,7 @@ class Settings:
 
     @staticmethod
     def _field_error(name, value):
-        if name == "completude_minutos":
+        if name in ("estagnacao_minutos", "completude_minutos"):
             return None if type(value) is int and 1 <= value <= 1440 else "use de 1 a 1440 minutos inteiros"
         if name == "negociacao_adicional_min":
             return None if type(value) is int and value >= 0 else "use minutos inteiros a partir de zero"

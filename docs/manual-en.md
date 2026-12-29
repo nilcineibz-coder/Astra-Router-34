@@ -76,11 +76,14 @@ Click **Salvar configuração do projeto**. The `.weaveengine.json` file sits al
 
 Open **Configuração do roteamento → Metas e fases → Modo completude** to choose how Astra responds when the number of verified connections stops growing.
 
-- **Mediante solicitação** (default) asks before switching. Search continues while there is work to do. Progress cancels a stale invitation. Decline or close it to skip recovery for this run. Once general strategies run out, Astra waits up to 60 seconds or the remaining search time, whichever is shorter.
+- **Mediante solicitação** (default) asks before switching. Search continues while there is work to do. Progress cancels a stale invitation. Decline or close it to skip recovery for this run. Once both the interval and general strategies have run out, Astra waits for a reply for up to 60 seconds within the remaining search budget.
 - **Automático** starts individual recovery without a prompt when the trigger is met.
-- **Tempo máximo no modo** defaults to 30 minutes. Recovery uses only the remaining search budget. An ongoing check may finish later. The finishing budget stays separate.
+- **Tempo sem novas ligações** sets the time since the first eligible checkpoint or the most recent gain. The default is **15 minutes**. Choose 1 to 1,440 whole minutes and save the project settings. You can change this interval before resuming a checkpoint.
+- **Tempo máximo de recuperação** defaults to **30 minutes**. Recovery uses only the remaining search budget. An ongoing check may finish later. The finishing budget stays separate.
 
-Astra looks for at least six completed rounds of the same variant with no validated gain in five minutes or at most one in ten. Exhausting the general strategies can trigger an earlier handoff. There must still be open connections, remaining search time and an unmet target.
+Even one new verified connection restarts the timer. Previews and cosmetic changes do not reset it. During active negotiation, the same variant must also finish at least six rounds since the last gain.
+
+If general strategies run out early, the panel shows a countdown. A warning appears if the selected interval equals or exceeds a positive search time limit. If the remaining budget cannot accommodate the wait and leave time for recovery, Astra moves on to finishing. A handoff requires open connections, remaining search time and an unmet target.
 
 On a local EasyEDA phased search, Astra starts from the best accepted copper and focuses on one missing connection at a time. Each verified gain is saved as a local revision. If finishing fails validation, Astra keeps the last valid result.
 

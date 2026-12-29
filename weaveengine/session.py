@@ -258,7 +258,8 @@ def effective_config(settings):
               negotiation_round_limit=None if settings.execution_mode == "phased" else settings.max_ripup_rounds,
               negotiation_minutes=0 if settings.execution_mode == "phased" else settings.negociacao_adicional_min,
               search_minutes=settings.search_time_limit, optimization_minutes=settings.optimization_time_limit,
-              modo_completude=settings.modo_completude, completude_minutos=settings.completude_minutos,
+              modo_completude=settings.modo_completude, estagnacao_minutos=settings.estagnacao_minutos,
+              completude_minutos=settings.completude_minutos,
               workers=settings.workers, backend=settings.core_backend, seed=settings.seed,
               variants=[dict(index=i, pres_growth=p[1]) for i, p in enumerate(VARIANTS[:settings.workers])],
               options={k:v for k,v in vars(settings).items() if type(v) is bool or k.startswith("repulsao_")
@@ -345,7 +346,8 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
             and not settings.ignore_keepouts and not settings.native_plane_validation
             and (settings.modo_completude == "auto" or reply is not None)):
         from weaveengine.saturation41 import Saturation41
-        saturation = Saturation41(control, emit, settings.modo_completude, settings.completude_minutos, reply)
+        saturation = Saturation41(control, emit, settings.modo_completude, settings.completude_minutos,
+                                  reply, stall_minutes=settings.estagnacao_minutos)
         control.saturation41 = saturation
     allow_retry = _global_dfm_retry(dsn_path, settings, resume)
     for relaxed in ([bool(resume.get("relaxed", False))] if resume is not None else ([False, True] if allow_retry else [False])):

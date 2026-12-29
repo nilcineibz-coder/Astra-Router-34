@@ -1208,7 +1208,7 @@ class SettingsDialog(QDialog):
                 completion_form = QFormLayout(self.completion_block)
                 completion_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
                 completion_form.setVerticalSpacing(5)
-            if name in ("modo_completude", "completude_minutos"):
+            if name in ("modo_completude", "estagnacao_minutos", "completude_minutos"):
                 form = completion_form
             value = getattr(Settings(), name)
             if name == "layer_policies":
@@ -1286,7 +1286,7 @@ class SettingsDialog(QDialog):
                     spin.setSingleStep(1.0)
                 if name == "workers":
                     spin.setRange(1, 6)
-                if name == "completude_minutos":
+                if name in ("estagnacao_minutos", "completude_minutos"):
                     spin.setRange(1, 1440)
                     spin.setSuffix(" min")
                     spin.setToolTip(description)
@@ -1335,7 +1335,7 @@ class SettingsDialog(QDialog):
             hint.setStyleSheet("margin-bottom: 6px;")
             hint.setWordWrap(True)
             form.addRow(hint)
-            if name == 'repulsao_peso' or any(name in targets for _, _, targets, _ in INTERACTIONS):
+            if name in ("repulsao_peso", "estagnacao_minutos") or any(name in targets for _, _, targets, _ in INTERACTIONS):
                 notice = self.option_warnings[name] = QLabel()
                 notice.setTextFormat(Qt.PlainText)
                 notice.setWordWrap(True)
@@ -1393,6 +1393,7 @@ class SettingsDialog(QDialog):
                     widget.setEnabled(False)
                     widget.hide()
         dependencies = {row[0] for row in INTERACTIONS}
+        dependencies.update(("execution_mode", "search_time_limit", "estagnacao_minutos"))
         dependencies.update(("repulsao_modelo03", "fanout_reach", "repulsao_peso", "repulsao_alcance_mm", "proteger_planos", "desvio_extra_mm"))
         dependencies.update(name for name in self.option_warnings if isinstance(self.controls[name], QCheckBox))
         for source in sorted(dependencies):
@@ -1465,6 +1466,9 @@ class SettingsDialog(QDialog):
                     if not isinstance(control, QCheckBox) or control.isChecked():
                         messages[name].append(message)
         read = self.readers
+        if read["execution_mode"]() == "phased" and 0 < read["search_time_limit"]() <= read["estagnacao_minutos"]():
+            messages["estagnacao_minutos"].append(
+                "A busca terminará antes de sobrar tempo para a recuperação. Reduza o tempo sem novas ligações ou amplie o tempo de busca.")
         self.controls["repulsao_paralelismo"].setEnabled(read["repulsao_modelo03"]() and read["repulsao_peso"]() > 0)
         self.controls["repulsao_base_pct"].setEnabled(not read["repulsao_modelo03"]())
         if read["repulsao_peso"]() > 0:
@@ -2271,6 +2275,7 @@ class MainWindow(ManualHost, QMainWindow):
         try:
             from weaveengine.saved_checkpoint import begin
             self._completion41 = None
+            self._completion_ready_at = None
             if self.interactive and not geometry_only and self.settings.execution_mode == "phased":
                 self.job.enable_questions()
             self.job.checkpoint_owner = begin(self.dsn_path)
@@ -2319,6 +2324,7 @@ class MainWindow(ManualHost, QMainWindow):
     def _completion_event(self, event):
         action = event["action"]
         text = event.get("text", "")
+        self._completion_ready_at = event.get("ready_at") if action == "waiting" else None
         if action in ("ask", "dismiss", "declined", "switch", "started", "finished", "error"):
             self._dismiss_completion()
         if action == "ask":
@@ -2581,7 +2587,11 @@ class MainWindow(ManualHost, QMainWindow):
         self.pass_label.setText(label)
         detail = {"search": "Buscando novas conexões e vias", "optimize": "Preservando conexões; sem criar novas vias",
                   "validate": "Verificando o resultado final", "complete": "Execução concluída"}[phase]
-        if phase == "search" and getattr(self, "_completion41", None):
+        if phase == "search" and getattr(self, "_completion_ready_at", None) is not None:
+            self.pass_label.setText("Espera")
+            countdown = clock(max(0, self._completion_ready_at - time.monotonic()))
+            detail = f"Estratégias esgotadas · faltam {countdown} para avaliar o modo completude"
+        elif phase == "search" and getattr(self, "_completion41", None):
             self.pass_label.setText("Modo completude")
             detail = self._completion41
         if "valid" in state and "total" in state:

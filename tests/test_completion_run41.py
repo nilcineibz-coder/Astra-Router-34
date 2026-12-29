@@ -49,7 +49,7 @@ def test_real_bridge_commits_first_gain_then_stops_at_goal(monkeypatch):
 def test_controller_humanizes_the_recovered_board_and_reopens_it(tmp_path, monkeypatch):
     """Only the input file parser and general search are replaced in this test."""
     import numpy as np
-    from weaveengine import router, session
+    from weaveengine import router, session, saturation41
     from tests.test_easyeda_physical import board_result
     from weaveengine.settings import Settings
     monkeypatch.setattr(saved_checkpoint, "directory", lambda source: tmp_path / "private")
@@ -58,14 +58,25 @@ def test_controller_humanizes_the_recovered_board_and_reopens_it(tmp_path, monke
     design, original = board_result(pads, {0: [(3., 8.), (11., 8.)]}, {0: 0})
     original.wire_pads = {0: (0, 1)}
     mesh = tuple(np.array([[[8., 0.], [8., 18.]]]) for _ in design.board.layers)
-    original.stats.update(_finish_gates=mesh, bounded_checkpoint=True)
-    settings = Settings(modo_completude="auto", humanizacao=True, acabamento=True,
+    valid, total = connection_counts(verified_connectivity(original))
+    original.stats.update(_finish_gates=mesh, bounded_checkpoint=True, routed=valid, connections=total)
+    settings = Settings(modo_completude="auto", estagnacao_minutos=4,
+                        search_time_limit=10, humanizacao=True, acabamento=True,
                         recuperacao_local=False, teardrops=False)
     monkeypatch.setattr(session, "_read_design", lambda *a, **kw: design)
-    monkeypatch.setattr(router, "route_board", lambda *a, **kw: original)
+    import time
+    offset = [0.]
+    # A hard-coded 15-minute trigger cannot fit in this 10-minute search.
+    control = RunControl(RunLimits(600, 100, 60), clock=lambda: time.monotonic() + offset[0])
+    monkeypatch.setattr(saturation41, "sleep", lambda _: pytest.fail("unexpected stall wait"))
+    def simulated_search(*args, **kwargs):
+        kwargs["search_control"].saturation41.checkpoint(original)
+        offset[0] += settings.estagnacao_minutos * 60
+        return original
+    monkeypatch.setattr(router, "route_board", simulated_search)
     events = []
     with saved_checkpoint.capture(source, settings, saved_checkpoint.begin(source), events.append):
-        result, _, _ = session.route_design(source, settings, events=events.append)
+        result, _, _ = session.route_design(source, settings, events=events.append, control=control)
     assert connection_counts(verified_connectivity(result)) == (2, 2)
     assert result.kept is None and result.stats["humanization"]
     restored = manual_session30.load_manual(source)[1]

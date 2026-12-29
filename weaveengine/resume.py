@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 
 RUNTIME_FIELDS = {
-    'modo_completude', 'completude_minutos',
+    'modo_completude', 'estagnacao_minutos', 'completude_minutos',
     'negociacao_adicional_min', 'workers', 'dados_frios_ssd', 'gpu_compute',
     'gpu_drawing', 'show_outlines', 'show_names', 'search_time_limit',
     'optimization_time_limit', 'connection_target', 'time_limit',

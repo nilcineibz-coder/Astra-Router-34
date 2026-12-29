@@ -22,12 +22,18 @@ def test_old_settings_new_block_and_resume(qt41, tmp_path):
     path = tmp_path / "project.json"
     path.write_text('{"execution_mode":"phased"}')
     old = Settings.load(str(path))
-    assert old.modo_completude == "ask" and old.completude_minutos == 30
+    assert old.modo_completude == "ask" and old.completude_minutos == 30 and old.estagnacao_minutos == 15
     form = SettingsDialog(old, str(path), embedded=True)
     form.show()
     qt41.processEvents()
     try:
         assert form.completion_block.isVisible()
+        interval = form.controls["estagnacao_minutos"]
+        assert form.completion_block.isAncestorOf(interval) and interval.isEnabled()
+        assert (interval.minimum(), interval.value(), interval.maximum()) == (1, 15, 1440)
+        assert interval.suffix() == " min"
+        interval.setValue(22)
+        assert form.controls["completude_minutos"].value() == 30
         combo = form.controls["modo_completude"]
         assert combo.currentText() == "Mediante solicitação"
         combo.setCurrentIndex(combo.findData("auto"))
@@ -36,10 +42,12 @@ def test_old_settings_new_block_and_resume(qt41, tmp_path):
         form.settings().save(str(path))
         updated = Settings.load(str(path))
         assert effective_config(updated)["modo_completude"] == "auto"
+        assert updated.estagnacao_minutos == effective_config(updated)["estagnacao_minutos"] == 22
         assert updated.completude_minutos == 11
         assert compatible_settings(old) == compatible_settings(updated)
         form.writers["execution_mode"]("legacy")
         assert not form.completion_block.isEnabled()
+        assert not interval.isEnabled()
         form.writers["execution_mode"]("phased")
         assert form.completion_block.isEnabled()
     finally:
@@ -84,7 +92,48 @@ def test_question_does_not_block_the_router(qt41, monkeypatch, tmp_path, option)
         qt41.processEvents()
 
 
+def test_countdown_after_exhaustion_is_not_recovery(qt41, monkeypatch, tmp_path):
+    import time
+    monkeypatch.setattr(MainWindow, "_check_accel", lambda _: None)
+    window = MainWindow(str(tmp_path / "app.json"))
+    try:
+        window.started = time.monotonic()
+        window.execution = dict(stage="search")
+        window._completion_event(dict(action="waiting", ready_at=window.started + 60))
+        window._execution_status(time.monotonic())
+        assert window.pass_label.text() == "Espera"
+        assert "faltam" in window.phase_label.text()
+        window._completion_event(dict(action="switch", text="Recuperando"))
+        window._execution_status(time.monotonic())
+        assert window.pass_label.text() == "Modo completude"
+    finally:
+        window.close()
+        qt41.processEvents()
+
+
+def test_stall_warning_respects_search_budget_and_mode(qt41, tmp_path):
+    form = SettingsDialog(Settings.new_project(), str(tmp_path / "project.json"), embedded=True)
+    try:
+        notice = form.option_warnings["estagnacao_minutos"]
+        assert notice.isHidden()
+        form.writers["search_time_limit"](15)
+        assert not notice.isHidden()
+        form.writers["estagnacao_minutos"](14)
+        assert notice.isHidden()
+        form.writers["estagnacao_minutos"](20)
+        assert not notice.isHidden()
+        form.writers["execution_mode"]("legacy")
+        assert notice.isHidden()
+        form.writers["execution_mode"]("phased")
+        assert not notice.isHidden()
+        form.writers["search_time_limit"](0)
+        assert notice.isHidden()
+    finally:
+        form.close()
+
+
 @pytest.mark.parametrize("value", [0, -1, 1441, 2.2, True])
 def test_invalid_budget(value):
+    assert Settings(estagnacao_minutos=value).validation_errors()
     assert Settings(completude_minutos=value).validation_errors()
     assert Settings(modo_completude="invalid").validation_errors()

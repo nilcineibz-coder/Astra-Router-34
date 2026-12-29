@@ -64,11 +64,14 @@ Clique em **Salvar configuração do projeto**. O arquivo `.weaveengine.json` fi
 
 Em **Configuração do roteamento → Metas e fases → Modo completude**, escolha como o Astra deve reagir quando o número de ligações validadas parar de crescer.
 
-- **Mediante solicitação** é o padrão. O Astra pergunta antes de trocar de modo. A busca continua enquanto houver estratégias. Se entrar uma ligação nova, a solicitação antiga perde a validade. Recusar ou fechar o aviso dispensa novas perguntas nessa execução. Ao esgotar as estratégias, o Astra aguarda no máximo 60 segundos ou o tempo que restar da busca.
-- **Automático** inicia a recuperação assim que a saturação for detectada, sem exigir confirmação.
-- **Tempo máximo no modo** começa em 30 minutos. Vale o menor entre esse limite e o tempo restante da busca. Se restarem oito minutos, a recuperação terá até oito minutos. Uma validação em andamento pode terminar depois desse limite. O orçamento da humanização continua separado.
+- **Mediante solicitação** é o padrão. O Astra pergunta antes de trocar de modo. A busca continua enquanto houver estratégias. Se entrar uma ligação nova, a solicitação antiga perde a validade. Recusar ou fechar o aviso dispensa novas perguntas nessa execução. Se as estratégias se esgotarem e o intervalo de estagnação já tiver passado, o Astra aguarda a resposta por até 60 segundos, dentro do tempo restante da busca.
+- **Automático** inicia a recuperação assim que a estagnação for detectada, sem exigir confirmação.
+- **Tempo sem novas ligações** define quantos minutos o Astra aguarda desde o primeiro checkpoint elegível ou o último aumento de completude. O padrão é **15 minutos**. Escolha de 1 a 1.440 minutos inteiros e salve a configuração do projeto. Você pode mudar o intervalo antes de retomar um checkpoint.
+- **Tempo máximo de recuperação** começa em **30 minutos**. Vale o menor entre esse limite e o tempo restante da busca. Se restarem oito minutos, a recuperação terá até oito minutos. Uma validação em andamento pode terminar depois desse limite. A humanização tem tempo próprio.
 
-O Astra compara checkpoints elétricos validados. Ele exige pelo menos seis rodadas de uma mesma variante e cinco minutos sem ganho ou, em dez minutos, ganho de no máximo uma ligação. Também pode agir mais cedo se a busca esgotar suas estratégias. A troca exige pendências e tempo disponível antes de atingir a meta.
+Cada nova ligação validada reinicia a contagem. Prévias e ajustes estéticos não a reiniciam. Enquanto a negociação estiver ativa, uma mesma variante também precisa concluir pelo menos seis rodadas desde o último ganho.
+
+Se as estratégias se esgotarem antes, o painel mostra quanto falta para completar o intervalo escolhido. Quando o tempo sem novas ligações iguala ou supera o limite total de busca, o menu avisa que faltará tempo para a recuperação. Se o prazo restante for insuficiente após esgotar as estratégias, o Astra segue para o acabamento. A troca exige pendências, meta ainda não atingida e tempo de busca disponível.
 
 Na busca por fases do EasyEDA, o Astra parte do melhor cobre aceito, concentra o trabalho em uma pendência de cada vez e preserva os contatos já validados. Cada ganho aprovado pelo DRC e pela verificação de conectividade é salvo como revisão local. Antes de conservar a humanização, o Astra confere novamente a conectividade. Se a revisão falhar, ele preserva o último resultado válido.
 

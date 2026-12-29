@@ -1,33 +1,35 @@
 """Single-owner handoff from negotiation to individual electrical recovery.
 
 Only the coordinator sees both *accepted* copper and completed rounds. Keep
-two progress marks and counters per variant here, never any board geometry.
+one progress mark and counters per variant here, never any board geometry.
 """
 from time import monotonic, sleep
+
+from weaveengine.settings import Settings
 
 
 class Saturation41:
     MIN_ROUNDS = 6
-    STALL_SECONDS = 300
-    SLOW_SECONDS = 600
     RESPONSE_SECONDS = 60
 
-    def __init__(self, control, emit, mode, minutes, reply):
+    def __init__(self, control, emit, mode, minutes, reply, *, stall_minutes=Settings.estagnacao_minutos):
         self.control, self.emit = control, emit
         self.mode, self.minutes, self.reply = mode, minutes, reply
+        self.stall_minutes = stall_minutes
+        self.stall_label = "1 minuto" if stall_minutes == 1 else f"{stall_minutes} minutos"
         self.requested = False
         self.declined = False
         self.valid = self.total = self.token = 0
         self.pending = False
         self._rounds = {}
         self._last_round = {}
-        self._latest = self._previous = None
+        self._latest = None
         self._reason = None
 
-    def _notify(self, action, text):
+    def _notify(self, action, text, **details):
         self.emit(dict(type="completion41", action=action, text=text,
                        valid=self.valid, total=self.total, minutes=self.minutes,
-                       token=self.token, reason=self._reason))
+                       token=self.token, reason=self._reason, stall_minutes=self.stall_minutes, **details))
 
     def _active(self):
         # Don't call control.refresh() here. Only the session advances the
@@ -69,20 +71,13 @@ class Saturation41:
                 or stats.get("native_validation_required") or not 0 < valid < total):
             self.dismiss()
             self.valid = self.total = 0
-            self._latest = self._previous = None
+            self._latest = None
             return
         if total == self.total and valid <= self.valid:
             return  # An aesthetic tie never resets electrical progress.
-        # Once an invitation is withdrawn, do not immediately issue another
-        # based on the same six rounds, even on a very long plateau.
-        renewed = self.pending
+        # Even a single new electrical union earns a full negotiation window.
         self.dismiss()
-        mark = self.control.clock(), self._rounds.copy()
-        # The previous mark starts the interval containing just one gain.
-        # A larger jump must restart both windows, as must the first result.
-        one = not renewed and self._latest is not None and total == self.total and valid == self.valid + 1
-        self._previous = self._latest if one else mark
-        self._latest = mark
+        self._latest = self.control.clock(), self._rounds.copy()
         self.valid, self.total = valid, total
 
     def observe(self, event):
@@ -96,14 +91,17 @@ class Saturation41:
         self._last_round[variant] = number
         self._rounds[variant] = self._rounds.get(variant, 0) + 1
 
-    def _window(self):
-        now = self.control.clock()
-        for mark, limit, reason in ((self._latest, self.STALL_SECONDS, "stalled"),
-                                    (self._previous, self.SLOW_SECONDS, "slow")):
-            start, before = mark
-            if now - start >= limit and any(count - before.get(v, 0) >= self.MIN_ROUNDS
-                                            for v, count in self._rounds.items()):
-                return reason
+    def _ready_at(self):
+        return self._latest[0] + self.stall_minutes * 60
+
+    def _window(self, exhausted):
+        if self.control.clock() < self._ready_at():
+            return None
+        if exhausted:
+            return "exhausted"  # No further round can arrive.
+        before = self._latest[1]
+        if any(count - before.get(v, 0) >= self.MIN_ROUNDS for v, count in self._rounds.items()):
+            return "stalled"
         return None
 
     def poll(self, *, exhausted=False):
@@ -122,7 +120,7 @@ class Saturation41:
                 return False
             self.pending = False
         else:
-            self._reason = "exhausted" if exhausted else self._window()
+            self._reason = self._window(exhausted)
             if self._reason is None:
                 return False
             self.token += 1
@@ -130,10 +128,8 @@ class Saturation41:
                 with self.reply.get_lock():
                     self.reply.value = 0
                 self.pending = True
-                why = {"stalled": "A busca está há cinco minutos ou mais sem ganho validado.",
-                       "slow": "A busca ganhou apenas uma ligação nos últimos dez minutos.",
-                       "exhausted": "As estratégias da busca geral se esgotaram."}
-                self._notify("ask", f"{why[self._reason]} Há {self.valid} de {self.total} ligações "
+                why = f"A busca está há pelo menos {self.stall_label} sem nova ligação validada."
+                self._notify("ask", f"{why} Há {self.valid} de {self.total} ligações "
                              f"válidas. Iniciar a recuperação intensiva por até {self.minutes} min, "
                              "respeitando o tempo restante da busca? Ao esgotar as estratégias, "
                              "o Astra espera uma resposta por no máximo 60 s antes do acabamento.")
@@ -143,8 +139,27 @@ class Saturation41:
         return True
 
     def exhausted(self, result):
-        """No general work remains. Only an interactive job can still be waiting."""
+        """Respect the same stall clock after workers exit, then time the question."""
         self.checkpoint(result)
+        if not self._active():
+            self.dismiss()
+            return False
+        ready_at = self._ready_at()
+        if self.control.deadline is not None and ready_at >= self.control.deadline:
+            self._notify("skipped", f"O prazo de busca não permite aguardar {self.stall_label} sem ganho. "
+                         "Seguindo para o acabamento.")
+            return False
+        if self.control.clock() < ready_at:
+            self._notify("waiting", f"Estratégias esgotadas. Aguardando completar {self.stall_label} sem ganho.",
+                         ready_at=ready_at)
+            while self._active():
+                left = ready_at - self.control.clock()
+                if left <= 0:
+                    break
+                sleep(min(.25, left))
+            else:
+                self.dismiss()
+                return False
         until = monotonic() + self.RESPONSE_SECONDS
         while True:
             wait = until - monotonic()
