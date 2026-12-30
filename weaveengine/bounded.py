@@ -693,7 +693,7 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
     """
     if not callable(validate):
         raise ValueError("A busca por metas exige um validador independente dos checkpoints")
-    saturation = getattr(control, "saturation41", None) if board.native_easyeda else None
+    saturation = getattr(control, "saturation41", None)
     started = time.monotonic()
     baseline = resume.get("validated_result") if resume is not None else None
     best = copy.deepcopy(baseline) if baseline is not None else _empty(board)
@@ -1079,7 +1079,7 @@ def _route_bounded(board, control, validate, working_folder, *, params=None, opt
                 best.stats["resources"] = {"decisions": [payload]}
                 if events is not None:
                     events(dict(type="resources", **payload))
-                    events({"type": "note", "text": "Uma alocação falhou; preservado o último checkpoint validado."})
+                    events({"type": "note", "text": "Memory allocation failed. Kept the last verified checkpoint."})
                 control.stop_search("resource_limit")
                 control.finish_optimization("resource_limit")
                 break

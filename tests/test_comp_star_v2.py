@@ -81,7 +81,7 @@ def test_settings_load_legacy_roundtrip_and_fingerprint(tmp_path, old, mode):
         del saved[key]
     saved["comp_star"] = old
     verify_resume(source, settings, state)
-    with pytest.raises(ValueError, match="mudaram"):
+    with pytest.raises(ValueError, match="have changed"):
         verify_resume(source, replace(settings, limite_local_mm=4), state)
 
 

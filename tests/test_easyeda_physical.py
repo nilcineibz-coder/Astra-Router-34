@@ -87,7 +87,7 @@ def test_original_smd_defect_is_advisory_and_keeps_native_export(tmp_path):
     settings = Settings(fabrication_profile="jlcpcb")
     measured, dfm = export_checked(design, result, str(tmp_path / "clean.ses"), settings, (.2, .3))
     assert measured.ok and dfm["advisory"] and dfm["grade"] == "bad"
-    assert dfm["label"] == "Abaixo de Razoável"
+    assert dfm["label"] == "Below Fair"
     item = next(item for item in dfm["items"] if item["origin"] == "original")
     assert item["locations"][0]["pads"] == ["P0", "P1"]
     assert item["measured_mm"] == pytest.approx(.004)

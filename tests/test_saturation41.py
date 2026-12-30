@@ -72,7 +72,7 @@ def test_every_gain_restarts_fifteen_minute_window(mode):
     assert m.poll() == (mode == "auto")
     assert u.events[-1]["reason"] == "stalled"
     if mode == "ask":
-        assert m.pending and "15 minutos" in u.events[-1]["text"]
+        assert m.pending and "15 minutes" in u.events[-1]["text"]
     else:
         assert m.requested
 
@@ -93,8 +93,8 @@ def test_operator_stall_interval_is_independent_of_recovery_budget(mode, minutes
     assert len(u.events) == 1 and u.events[0]["minutes"] == 30
     if mode == "ask":
         text = u.events[0]["text"]
-        assert "1 minutos" not in text
-        assert ("1 minuto" if minutes == 1 else "20 minutos") in text
+        assert "1 minutes" not in text
+        assert ("1 minute" if minutes == 1 else "20 minutes") in text
         assert m.pending and not m.requested
     else:
         assert m.requested
@@ -218,8 +218,8 @@ def test_no_early_handoff_even_when_general_work_ends(monkeypatch, mode, minutes
     assert m.exhausted(_verified())
     assert u.now == ready_at and u.events[0]["ready_at"] == ready_at
     text = u.events[0]["text"]
-    assert "1 minutos" not in text
-    assert ("1 minuto" if minutes == 1 else f"{minutes} minutos") in text
+    assert "1 minutes" not in text
+    assert ("1 minute" if minutes == 1 else f"{minutes} minutes") in text
     assert u.events[-1]["action"] == "switch"
 
 

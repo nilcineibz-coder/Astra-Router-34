@@ -38,18 +38,18 @@ def verify_resume(dsn, settings, state):
     if state is None or 'validated_result' not in state:
         return
     if getattr(dsn,'uid',None) and state.get("region_semantics") != 1:
-        raise ValueError("Regras das regiões EasyEDA atualizadas. Use Iniciar do zero.")
+        raise ValueError("EasyEDA region rules have changed. Choose Start over.")
     if getattr(dsn, 'uid', None) and state.get('native_board') != (dsn.uid, dsn.revision, dsn.redo):
-        raise ValueError('A placa ou o modo de preservar cobre mudou. Use Iniciar do zero.')
+        raise ValueError("The board or copper preservation mode has changed. Choose Start over.")
     if state.get('dsn_sha256') != hashlib.sha256(Path(dsn).read_bytes()).hexdigest():
-        raise ValueError('O DSN mudou desde o checkpoint. Use Iniciar do zero.')
+        raise ValueError("The DSN has changed since the checkpoint. Choose Start over.")
     saved = dict(state.get('resume_settings') or {})
     saved.setdefault('fanout_prioritario', False)
     for name in ('limitar_variantes_memoria', 'memory_limit_mb', 'memory_adaptive', 'memory_spill', 'portfolio'):
         saved.pop(name, None)
     for key in ("paralelo_negociacao", "localizar_em_lote"):
         if saved.pop(key, False):
-            raise ValueError("Experimentos de negociação mudaram. Use Iniciar do zero.")
+            raise ValueError("Negotiation experiments have changed. Choose Start over.")
     previous_star = saved.pop('comp_star', False)
     saved.setdefault('ordem_ligacoes', 'comp_star' if previous_star is True else 'arrependimento')
     saved.setdefault('core_backend', 'python')
@@ -91,9 +91,9 @@ def verify_resume(dsn, settings, state):
         saved.setdefault(name, getattr(defaults, name))
     saved.setdefault('easyeda_orfaos', not getattr(dsn, 'uid', None) or saved['easyeda_planos'] == 'obstaculos')
     if saved != compatible_settings(settings):
-        raise ValueError('As regras/configurações de roteamento mudaram. Use Iniciar do zero.')
+        raise ValueError("Routing rules or settings have changed. Choose Start over.")
     if state.get('rules_sidecar_sha256') != sidecar_hash(dsn):
-        raise ValueError('O arquivo de regras ao lado do DSN mudou. Use Iniciar do zero.')
+        raise ValueError("The rules file beside the DSN has changed. Choose Start over.")
 
 
 def sidecar_hash(dsn):

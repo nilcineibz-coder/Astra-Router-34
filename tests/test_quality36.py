@@ -96,7 +96,7 @@ def test_skip_regular_length_matching_and_nets_with_design_constraints():
     design, r = board_result(pads, {7: points}, {7: 0})
     settings = Settings(core_backend="rust", fabrication_profile="original")
     case = manual_session30.validate((design, r, settings, (.2, .3)), r)
-    assert "meandro" in quality36.review(case)["issues"][0]["protected_reason"]
+    assert "meander" in quality36.review(case)["issues"][0]["protected_reason"]
     assert quality36.optimize(case)[0] is None
 
 

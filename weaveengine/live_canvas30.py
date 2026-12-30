@@ -141,7 +141,7 @@ def create_canvas():
 
 def _points(line, minimum=0):
     if len(line) < minimum or not all(isfinite(x) and isfinite(y) for x, y in line):
-        raise ValueError("Geometria ausente ou inválida na prévia.")
+        raise ValueError("Missing or invalid preview geometry.")
     return line
 
 
@@ -158,7 +158,7 @@ def set_base(view, data, *, keep_view=True):
 
     layers = list(data["layers"])
     if not layers or not all(isinstance(name, str) for name in layers):
-        raise ValueError("Camadas inválidas na prévia.")
+        raise ValueError("Invalid layers in the preview.")
     width, diameter, drill, widths = data["rules"]
     board = Board(polygon(data["outline"]), Rules(trace_width=width, via_diameter=diameter,
                   via_drill=drill, net_width=dict(widths)), layers=layers, net_names=dict(data["nets"]))
@@ -176,7 +176,7 @@ def set_base(view, data, *, keep_view=True):
     areas = []
     for kind, on, net, rings in data["obstacles"]:
         if kind == "via":
-            board.pads.append(Pad(-len(board.pads)-1, net, polygon(rings), "Via fixa",
+            board.pads.append(Pad(-len(board.pads)-1, net, polygon(rings), "Fixed via",
                                   None if on is None else frozenset(on), is_via=True))
             continue
         path = QPainterPath()
@@ -271,7 +271,7 @@ def _decorate(view):
 
 def show_frame(view, data, show_pending=True, show_changed=True):
     if view.board is None:
-        raise ValueError("Carregue a base antes de exibir a prévia.")
+        raise ValueError("Load the baseline before showing the preview.")
     wires, drops, info, via_list, widths = [], [], {}, [], []
     for part in ([data] if data.get("complete") else [view.prior, data]):
         ids, sizes = part.get("ids", ()), part.get("widths", ())

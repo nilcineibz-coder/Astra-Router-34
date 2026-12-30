@@ -18,34 +18,34 @@ def _finite(value):
 def validate_regions(rows):
     """Validate the persisted schema without needing a loaded board."""
     if not isinstance(rows, list):
-        raise ValueError("Planos de cobre devem ser uma lista de regiões.")
+        raise ValueError("Copper planes must be a list of regions.")
     normalized = []
     for index, row in enumerate(rows, 1):
-        label = f"Plano de cobre {index}"
+        label = f"Copper plane {index}"
         if not isinstance(row, dict) or set(row) - {"layer", "net", "area", "bounds", "connection", "priority"}:
-            raise ValueError(f"{label}: campos desconhecidos ou região inválida.")
+            raise ValueError(f"{label}: unknown fields or invalid region.")
         for name in ("layer", "net"):
             if not isinstance(row.get(name), str) or not row[name].strip():
-                raise ValueError(f"{label}: camada e rede devem ter nomes exatos, não vazios.")
+                raise ValueError(f"{label}: enter exact, nonempty layer and net names.")
         if row.get("area") not in ("board", "rectangle"):
-            raise ValueError(f"{label}: selecione placa inteira ou retângulo.")
+            raise ValueError(f"{label}: select the entire board or a rectangle.")
         if row.get("connection", "thermal") not in ("thermal", "solid"):
-            raise ValueError(f"{label}: conexão deve ser térmica ou sólida.")
+            raise ValueError(f"{label}: the connection must be a thermal relief or a solid connection.")
         priority = row.get("priority", 0)
         if type(priority) is not int or priority < 0 or priority > 2147483647:
-            raise ValueError(f"{label}: prioridade deve ser um inteiro entre 0 e 2147483647.")
+            raise ValueError(f"{label}: priority must be an integer between 0 and 2147483647.")
         item = dict(layer=row["layer"], net=row["net"], area=row["area"],
                     connection=row.get("connection", "thermal"), priority=priority)
         if row["area"] == "rectangle":
             bounds = row.get("bounds")
             if not isinstance(bounds, (list, tuple)) or len(bounds) != 4 or any(
                     not _finite(value) for value in bounds):
-                raise ValueError(f"{label}: informe quatro coordenadas finitas em mm.")
+                raise ValueError(f"{label}: enter four finite coordinates in mm.")
             if bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
-                raise ValueError(f"{label}: mínimos X/Y devem ser menores que os máximos.")
+                raise ValueError(f"{label}: the X and Y minima must be smaller than their respective maxima.")
             item["bounds"] = list(bounds)
         elif "bounds" in row:
-            raise ValueError(f"{label}: placa inteira não usa limites de retângulo.")
+            raise ValueError(f"{label}: a full-board plane does not use rectangle bounds.")
         normalized.append(item)
     return normalized
 
@@ -67,19 +67,19 @@ This function does not modify the board or give the routing graph new copper.
             nets.setdefault(name, []).append(net_id)
     outline = board.outline
     if outline.is_empty or not outline.is_valid or outline.geom_type not in ("Polygon", "MultiPolygon"):
-        raise ValueError("O contorno da placa deve ser uma área fechada e válida para criar planos.")
+        raise ValueError("The board outline must enclose a valid area to create planes.")
     output = []
     for index, row in enumerate(rows, 1):
-        label = f"Plano de cobre {index}"
+        label = f"Copper plane {index}"
         if layers.count(row["layer"]) != 1:
-            raise ValueError(f"{label}: camada desconhecida ou ambígua: {row['layer']}.")
+            raise ValueError(f"{label}: unknown or ambiguous layer: {row['layer']}.")
         if len(nets.get(row["net"], [])) != 1:
-            raise ValueError(f"{label}: rede desconhecida ou ambígua: {row['net']}.")
+            raise ValueError(f"{label}: unknown or ambiguous net: {row['net']}.")
         layer, net = layers.index(row["layer"]), nets[row["net"]][0]
         policy = board.layer_constraints.get(layer)
         if policy and (net in policy.forbidden_nets or
                        (policy.allowed_nets and net not in policy.allowed_nets)):
-            raise ValueError(f"{label}: a política da camada {row['layer']} não permite a rede {row['net']}.")
+            raise ValueError(f"{label}: the policy for layer {row['layer']} does not allow net {row['net']}.")
         shape = outline
         if row["area"] == "rectangle":
             x0, y0, x1, y1 = row["bounds"]
@@ -87,7 +87,7 @@ This function does not modify the board or give the routing graph new copper.
         pieces = [shape] if shape.geom_type == "Polygon" else list(getattr(shape, "geoms", ()))
         pieces = [piece for piece in pieces if piece.geom_type == "Polygon" and not piece.is_empty and piece.area > 0]
         if not pieces:
-            raise ValueError(f"{label}: a região não cobre uma área da placa.")
+            raise ValueError(f"{label}: the region does not overlap the board.")
         for piece in pieces:
             output.append(dict(layer=row["layer"], net=row["net"],
                                outline=list(piece.exterior.coords)[:-1],

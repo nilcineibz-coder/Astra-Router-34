@@ -48,7 +48,7 @@ def test_named_pours_and_physical_stack(tmp_path, inner, side):
     design = make_design(tmp_path, rows)
     assert list(design.native_layers.values()) == [1, *inner, 2]
     assert design.board.pours[0][:2] == (design.net_ids["GND"], [1, *inner, 2].index(side))
-    assert "interpretada" in design.dropped_wiring
+    assert "interpreted as" in design.dropped_wiring
     assert connection_counts(verified_connectivity(route(design))) == (1, 1)
 
 
@@ -78,7 +78,7 @@ def test_foreign_pours_use_file_priority_and_warn_on_ties(tmp_path, order):
     rows["POUR", "a"]["order"] = 0
     rows["POUR", "b"] = dict(layerId=1, order=order, netName="V+", path=["R", 45, 75, 60, 50, 0])
     design = make_design(tmp_path, rows)
-    assert ("sobreposição sem crédito" in design.dropped_wiring) == (order == 0)
+    assert ("Overlap excluded from connectivity" in design.dropped_wiring) == (order == 0)
     report = route(design).stats["plane_islands"]
     assert report["nets"]["GND"]["plane_net"]
 
@@ -92,7 +92,7 @@ def test_artwork_and_partial_via_reserve_copper(tmp_path):
     design = make_design(tmp_path, rows)
     reserved = {o.native_id for o in design.board.obstacles if o.copper}
     assert {"logo", "text", "blind"} <= reserved
-    assert "alcance parcial" in design.dropped_wiring
+    assert "partial span" in design.dropped_wiring
     assert not route(design).violations
 
 
@@ -114,7 +114,7 @@ def test_portable_project_selection_and_export(tmp_path):
     before = source.read_bytes()
     revision, boards = read_project(source)
     assert [b.uid for b in boards] == ["a", "b"]
-    with pytest.raises(ValueError, match="Selecione"):
+    with pytest.raises(ValueError, match="Select a board"):
         read_dsn(source)
     selected = ProjectBoard.select(str(source), boards[1].uid, revision)
     assert read_dsn(selected).board.pours[0][1] == 1

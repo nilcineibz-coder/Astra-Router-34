@@ -68,12 +68,12 @@ def test_legacy_net_codes_and_explicit_layer_names_are_resolved(tmp_path):
 
 
 @pytest.mark.parametrize("contents,extra,version,expected", [
-    (f"(filled_polygon {SQUARE})", "", 20260206, "camada explícita"),
-    (f'(filled_polygon (layer "B.Cu") {SQUARE})', "", 20260206, "fora das camadas"),
-    (f'(filled_polygon (layer "F.Cu") {SQUARE})', "", 20240108, "espessura de contorno"),
-    ('(filled_polygon (layer "F.Cu") (pts (xy 0 0) (xy 4 4) (xy 0 4) (xy 4 0)))', "", 20260206, "cruza a si mesmo"),
-    ('(filled_polygon (layer "F.Cu") (pts (xy 0 0) (xy nan 4) (xy 0 4)))', "", 20260206, "finitos"),
-    ('(filled_polygon (layer "F.Cu") (pts (xy 0 0) (arc (start 0 0) (mid 1 1) (end 2 0))))', "", 20260206, "arcos"),
+    (f"(filled_polygon {SQUARE})", "", 20260206, "missing or unknown layer"),
+    (f'(filled_polygon (layer "B.Cu") {SQUARE})', "", 20260206, "outside the allowed zone layers"),
+    (f'(filled_polygon (layer "F.Cu") {SQUARE})', "", 20240108, "outline thickness"),
+    ('(filled_polygon (layer "F.Cu") (pts (xy 0 0) (xy 4 4) (xy 0 4) (xy 4 0)))', "", 20260206, "self-intersects"),
+    ('(filled_polygon (layer "F.Cu") (pts (xy 0 0) (xy nan 4) (xy 0 4)))', "", 20260206, "finite points"),
+    ('(filled_polygon (layer "F.Cu") (pts (xy 0 0) (arc (start 0 0) (mid 1 1) (end 2 0))))', "", 20260206, "arcs"),
 ])
 def test_unverified_geometry_is_reported_instead_of_guessed(tmp_path, contents, extra, version, expected):
     _, board = native(tmp_path, zone(contents, extra=extra), version=version)
@@ -88,7 +88,7 @@ def test_legacy_segments_keepouts_and_placement_areas_do_not_become_filled_coppe
                       zone("(fill_segments (pts (xy 1 1) (xy 2 2)))"))
     assert not board.fills
     assert board.fill_status["zones"] == 1 and board.fill_status["unfilled_zones"] == 1
-    assert any("segmentos" in issue for issue in board.fill_status["issues"])
+    assert any("segment fill" in issue for issue in board.fill_status["issues"])
 
 
 def test_applying_cached_fills_preserves_dsn_outlines_and_does_not_join_terminals(tmp_path):
@@ -103,7 +103,7 @@ def test_applying_cached_fills_preserves_dsn_outlines_and_does_not_join_terminal
     assert [(net, layer) for net, layer, _ in board.native_fills] == [(4, 2)]
     assert board.pours == old_outlines and not board.obstacles
     assert board.native_fill_status["verified"] is False
-    assert "recálculo" in note
+    assert "Refill" in note
     result = Result(board, [], {}, {}, {}, {}, [], [])
     assert connection_counts(copper_connectivity(result)) == (0, 1)
 
@@ -114,4 +114,4 @@ def test_unknown_dsn_net_is_reported_without_assigning_fill_to_another_net(tmp_p
     design = Design("fill", board, net_ids={"VCC": 0})
     apply(design, imported)
     assert not board.native_fills
-    assert any("não associado" in issue for issue in board.native_fill_status["issues"])
+    assert any("not associated" in issue for issue in board.native_fill_status["issues"])

@@ -20,13 +20,13 @@ def test_resume_identity_allows_resources_but_rejects_input_and_rules(tmp_path):
     changed.search_time_limit = 2
     verify_resume(path, changed, state)
     changed.clearance = .4
-    with pytest.raises(ValueError, match='configurações'):
+    with pytest.raises(ValueError, match='settings'):
         verify_resume(path, changed, state)
     path.with_suffix('.kicad_pro').write_text('{}')
-    with pytest.raises(ValueError, match='arquivo de regras'):
+    with pytest.raises(ValueError, match='rules file'):
         verify_resume(path, settings, state)
     path.write_text('different')
-    with pytest.raises(ValueError, match='DSN mudou'):
+    with pytest.raises(ValueError, match='DSN has changed'):
         verify_resume(path, settings, state)
 
 
@@ -76,8 +76,8 @@ def test_operator_buttons_choose_resume_or_fresh(app, tmp_path, monkeypatch):
     checkpoint = {'marker': 'valid'}
     window.result = SimpleNamespace(kept=checkpoint)
     window._idle()
-    assert window.act_route.text() == 'Retomar'
-    assert window.act_restart.text() == 'Iniciar do zero'
+    assert window.act_route.text() == 'Resume'
+    assert window.act_restart.text() == 'Start over'
     window.route()
     assert calls == [checkpoint]
     window.restart()

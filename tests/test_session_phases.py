@@ -102,7 +102,7 @@ def test_regenerated_teardrops_are_validated_and_preserved(monkeypatch):
 
 def test_invalid_search_settings_fail_before_reading(monkeypatch):
     monkeypatch.setattr("weaveengine.io.dsn.read_dsn", lambda path: pytest.fail("Should reject before reading"))
-    with pytest.raises(ValueError, match="pelo menos uma meta"):
+    with pytest.raises(ValueError, match="at least one search target"):
         route_design("fixture.dsn", Settings(search_time_limit=0, connection_target=0))
 
 

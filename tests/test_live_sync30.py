@@ -126,7 +126,7 @@ def test_two_clients_and_main_window_actions(tmp_path,monkeypatch):
     assert tab.sid!=feed._id and tab._last["error"]==""
     ws.close()
     other.close()
-    wait(tab,lambda:tab.state.text()=="Sessão encerrada")
+    wait(tab,lambda:tab.state.text()=="Session ended")
     win.main_tabs.setCurrentWidget(win.view)
     assert win.routing_dock.isVisible() and win.main_toolbar.isVisible()
     assert win.result is None and win.view.board is None

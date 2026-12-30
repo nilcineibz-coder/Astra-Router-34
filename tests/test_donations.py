@@ -31,10 +31,10 @@ def test_only_copy_on_click(tmp_path, monkeypatch):
         assert tab.copy_button.height() >= tab.copy_button.fontMetrics().height() + 6
         tab.copy_button.click()
         assert app.clipboard().text() == tab.key_label.text()
-        assert tab.copy_button.text() == "Chave Pix copiada"
+        assert tab.copy_button.text() == "Pix key copied"
         assert tab.reset.isActive()
         tab.reset.timeout.emit()
-        assert tab.copy_button.text() == "Copiar chave Pix"
+        assert tab.copy_button.text() == "Copy Pix key"
     finally:
         tab.close()
         app.processEvents()

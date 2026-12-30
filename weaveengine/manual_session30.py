@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from weaveengine import saved_checkpoint
+from weaveengine.completion_source41 import is_dsn, supports_completion
 from weaveengine.bounded import _counts
 from weaveengine.execution import verified_connectivity
 from weaveengine.fabrication import assess_result, permits_result
@@ -24,17 +25,17 @@ def manual_file(source):
     # Only the application's private store can supply pickles. Project
     # directories and study/portable files are never deserialized here.
     if getattr(source, "study_folder", None):
-        raise ValueError("Abra o projeto local fora do estudo para editar.")
+        raise ValueError("Open the local project outside the study to edit it.")
     return saved_checkpoint.directory(source) / "manual30.pkl"
 
 
 def _check_inputs(source, settings):
     if not getattr(source, "uid", None) or getattr(source, "redo", False):
-        raise ValueError("Selecione uma placa nativa EasyEDA preservando o cobre existente.")
+        raise ValueError("Choose a native EasyEDA board and preserve existing copper.")
     if settings.ignore_keepouts:
-        raise ValueError("Para editar, mantenha as áreas proibidas ativas e recarregue a placa.")
+        raise ValueError("To edit, enable keepouts and reload the board.")
     if settings.native_plane_validation:
-        raise ValueError("A edição local não substitui a validação externa obrigatória de planos.")
+        raise ValueError("Local editing does not replace mandatory external plane validation.")
 
 
 def _limits(result, want):
@@ -48,9 +49,9 @@ def input_checkpoint(source, settings, checkpoint=None):
         design, result, settings, want = checkpoint
         _check_inputs(source, settings)
         if result.native_proof or result.stats.get('native_validation_required'):
-            raise ValueError("Um resultado com prova externa não pode ser alterado por este editor.")
+            raise ValueError("This editor cannot change externally verified results.")
         if result.violations or not result.stats.get("final_accepted", True):
-            raise ValueError("É necessário um checkpoint validado.")
+            raise ValueError("A validated checkpoint is required.")
     else:
         from weaveengine.router import Result
         _check_inputs(source, settings)
@@ -63,6 +64,8 @@ def input_checkpoint(source, settings, checkpoint=None):
 
 def _partitions(result):
     # Plane estimation writes diagnostic stats: never mutate the source.
+    if not result.board.native_easyeda and result.board.estimated_planes:
+        raise ValueError("DSN plane outlines do not prove copper contact.")
     view = copy.copy(result)
     view.stats = dict(result.stats)
     return verified_connectivity(view)
@@ -88,8 +91,7 @@ def require_saved_contacts(prior, current, names):
                 before = connection_counts(prior)[0]
                 after = connection_counts(current)[0]
                 raise ValueError(
-                    f"Cópia recusada. Perda de contato em {names.get(net, net)}. "
-                    f"Pads {pads} → {diff}. Ligações válidas {before} → {after}.")
+                    f'Copy rejected. Contact lost on {names.get(net, net)}. Pads {pads} → {diff}. Valid connections {before} → {after}.')
 
 
 def _pending_pairs(parts, centres):
@@ -136,14 +138,52 @@ def preferred_pairs(result, net, parts, centres):
                           _pending_pairs(parts, centres))
 
 
+def _check_dsn_draft(design, original, candidate, settings):
+    """Allow changes to routed copper only. A plane outline is not a fill."""
+    from weaveengine.board import drawn_width
+    from weaveengine.execution import FrozenRouting
+
+    board = candidate.board
+    if (settings.native_plane_validation or original.native_proof is not None
+            or original.stats.get("native_validation_required")
+            or board.estimated_planes or original.board.estimated_planes):
+        raise ValueError("A DSN revision cannot replace external plane verification.")
+    if (board.rules != original.board.rules or board.layers != design.board.layers
+            or board.unrouted != design.board.unrouted
+            or FrozenRouting._fixed(candidate) != FrozenRouting._fixed(design)):
+        raise ValueError("Recovery changed DSN rules, layers or fixed geometry.")
+    # The DSN audit has no native authorization for local exceptions. Use
+    # the approved checkpoint's actual widths, including any class overrides.
+    for wire in candidate.polylines:
+        net = candidate.wire_net[wire]
+        if drawn_width(board, net, wire, candidate.stats) < board.rules.drawn(net) - 1e-9:
+            raise ValueError("Unauthorized local neck-down in the DSN.")
+    if board.plane_nets:
+        # Even a push on a *different* signal must not detach a fanout stub
+        # from an unobservable fill. Freeze those tracks and plated contacts.
+        def plane_copper(view):
+            traces = {w: (view.wire_layer[w], view.wire_net[w], points,
+                          drawn_width(view.board, view.wire_net[w], w, view.stats), view.teardrops.get(w))
+                      for w, points in view.polylines.items() if view.wire_net[w] in board.plane_nets}
+            vias = {v.pad_id: v for v in view.vias if v.net_id in board.plane_nets}
+            return traces, vias
+
+        if plane_copper(original) != plane_copper(candidate):
+            raise ValueError("Recovery cannot alter access to unfilled planes in the DSN.")
+
+
 def validate(checkpoint, candidate, deleted_nets=(), prior=None):
     """Return a publishable, detached display snapshot, or fail without changing either input."""
     from weaveengine._core import preserves_contacts
     design, original, settings, want = checkpoint
-    if not candidate.board.native_easyeda or settings.ignore_keepouts:
-        raise ValueError("A edição exige uma placa EasyEDA com todas as restrições ativas.")
+    if settings.ignore_keepouts:
+        raise ValueError("Editing requires all keepouts to be enabled.")
+    if not (design.board.native_easyeda == original.board.native_easyeda == candidate.board.native_easyeda):
+        raise ValueError("The proposal does not match the loaded board format.")
     if candidate.native_proof or candidate.stats.get('native_validation_required'):
-        raise ValueError("Não se pode substituir uma prova externa por uma verificação local.")
+        raise ValueError("A local check cannot replace external verification.")
+    if not candidate.board.native_easyeda:
+        _check_dsn_draft(design, original, candidate, settings)
     want = _limits(candidate, want)
     result = copy.copy(candidate)
     result.stats = dict(candidate.stats)
@@ -160,7 +200,12 @@ def validate(checkpoint, candidate, deleted_nets=(), prior=None):
     result.stats.pop("teardrop_report", None)
     result.stats.pop("checkpoint_pad_groups", None)
     result.stats.pop("plane_islands", None)
-    result.stats.pop("plane_left", None)
+    if result.board.native_easyeda:
+        result.stats.pop("plane_left", None)
+    else:
+        # Match the SES writer exactly. assess_result re-reads the session and
+        # compares its electrical partitions with this same in-memory copper.
+        result.stats["teardrops_in_ses"] = settings.teardrops_in_ses
     result.stats.pop("bounded_checkpoint", None)
     result.stats.pop("unreachable", None)
     result.stats.pop("buried_pads", None)
@@ -168,8 +213,8 @@ def validate(checkpoint, candidate, deleted_nets=(), prior=None):
     measured, dfm = assess_result(design, result, settings, want)
     if not permits_result(result, measured, dfm):
         reasons = list(measured.additional_problems) + list(measured.connectivity_errors)
-        raise ValueError("DRC interno reprovado. " + " · ".join(dict.fromkeys(reasons[:4] or
-                         ["Confira folgas, larguras, vias, contatos e contorno."])))
+        raise ValueError("Internal DRC failed. " + " · ".join(dict.fromkeys(reasons[:4] or
+                         ["Check clearances, widths, vias, contacts and board outline."])))
     groups = verified_connectivity(result)
     if prior is None:
         prior = _partitions(original)
@@ -183,7 +228,7 @@ def validate(checkpoint, candidate, deleted_nets=(), prior=None):
         if net not in deleted_nets and not preserves_contacts(
                 [sorted(g) for g in parts], [sorted(g) for g in groups.get(net, ())]):
             name = design.net_names.get(net, str(net))
-            raise ValueError(f"A edição interrompe uma conexão de {name}. Desfaça ou reveja o trecho.")
+            raise ValueError(f'The edit breaks a connection on {name}. Undo the edit or review the section.')
     valid, total = _counts(result, groups)
     # Keep original references where possible. The MST supplies missing
     # evidence only. Never reuse stale open connection IDs.
@@ -196,22 +241,46 @@ def validate(checkpoint, candidate, deleted_nets=(), prior=None):
             index += 1
     result.unrouted = list(result.connections)
     if len(result.unrouted) != total - valid:
-        raise ValueError("A contagem das pendências não coincide com a conectividade medida.")
+        raise ValueError("Open connection count does not match measured connectivity.")
     result.stats.update(manual30=True, final_drc_ok=True, final_accepted=True,
                         checkpoint_pad_groups={n: sorted(sorted(g) for g in gs) for n, gs in groups.items()},
                         dfm=dfm)
     return design, result, settings, want
 
 
+def _check_dsn_revision(source, checked):
+    """A detached recovery is exportable as SES, never an EasyEDA editor state."""
+    design, result, settings, want = checked
+    stats = result.stats
+    if (not supports_completion(source, settings) or design.board.native_easyeda
+            or result.board.native_easyeda or result.native_proof is not None
+            or not (stats.get("intensive40") or stats.get("completion41"))
+            or not stats.get("manual30") or not stats.get("final_drc_ok")
+            or not stats.get("final_accepted") or result.violations or result.kept is not None):
+        raise ValueError("A DSN revision requires a validated recovery with all restrictions enabled.")
+    from weaveengine.execution import connection_counts
+    _check_dsn_draft(design, result, result, settings)
+    expected = {net: frozenset(frozenset(part) for part in parts)
+                for net, parts in stats.get("checkpoint_pad_groups", {}).items()}
+    if (not expected or _partitions(result) != expected
+            or connection_counts(expected) != (stats.get("routed"), stats.get("connections"))):
+        raise ValueError("DSN contacts differ from the validated revision.")
+    return design, result, settings, _limits(result, want)
+
+
 def store_manual(source, checked):
     """Atomic replacement in the private profile, separate from the automatic checkpoint."""
     design, result, settings, want = checked
-    _check_inputs(source, settings)
+    if is_dsn(source):
+        checked = _check_dsn_revision(source, checked)
+    else:
+        _check_inputs(source, settings)
     if not (result.stats.get("manual30") and result.stats.get("final_drc_ok")
             and result.stats.get("final_accepted") and not result.violations and result.kept is None
             and "checkpoint_pad_groups" in result.stats):
-        raise ValueError("Edição sem validação final.")
-    require_saved_contacts(result.stats["checkpoint_pad_groups"], _partitions(result), design.net_names)
+        raise ValueError("Edit has no final validation.")
+    if not is_dsn(source):
+        require_saved_contacts(result.stats["checkpoint_pad_groups"], _partitions(result), design.net_names)
     target = manual_file(source)
     target.parent.mkdir(parents=True, exist_ok=True)
     identity = stamp_resume({}, None, source, settings)
@@ -241,7 +310,9 @@ def load_manual(source, *, newest=True):
     _, result, settings, _ = checked
     verify_resume(source, settings, identity)
     if not result.stats.get("manual30") or result.kept is not None:
-        raise ValueError("Edição incompatível com a versão atual.")
+        raise ValueError("Edit incompatible with the current version.")
+    if is_dsn(source):
+        return _check_dsn_revision(source, checked)
     return input_checkpoint(source, settings, checked)
 
 
@@ -254,7 +325,7 @@ def new_source(source, checked, settings, folder=None):
     if (not stats.get("manual30") or not stats.get("final_accepted")
             or not stats.get("final_drc_ok") or checked[1].violations
             or "checkpoint_pad_groups" not in stats):
-        raise ValueError("Aplique a edição validada primeiro.")
+        raise ValueError("Apply the validated edit first.")
     original = Path(source)
     path = Path(folder or original.parent)
     tag = time.strftime("%Y%m%d-%H%M%S")

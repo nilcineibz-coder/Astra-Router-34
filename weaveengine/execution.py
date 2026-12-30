@@ -14,11 +14,11 @@ class RunLimits:
     def __post_init__(self):
         for name, value in vars(self).items():
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-                raise ValueError(f"{name}: use um número finito não negativo")
+                raise ValueError(f"{name}: enter a finite nonnegative number")
         if self.connection_percent > 100:
-            raise ValueError("A meta de conexões deve ficar entre 0 e 100%")
+            raise ValueError("The connection target must be between 0 and 100%")
         if not self.search_seconds and not self.connection_percent:
-            raise ValueError("Habilite pelo menos uma meta de busca: tempo ou percentual")
+            raise ValueError("Set at least one search target, either a time limit or a percentage")
 
 
 @dataclass
@@ -35,7 +35,7 @@ class RunControl:
 
     def __post_init__(self):
         if self.cancelled is not None and not callable(self.cancelled):
-            raise ValueError("O sinal de cancelamento deve ser uma função")
+            raise ValueError("The cancellation signal must be a function")
         self.search_started = self.clock()
         self.history.append({"stage": "search", "at": self.search_started})
 
@@ -90,7 +90,7 @@ class RunControl:
         """After validation: refuse late results and stop on EITHER enabled goal."""
         if type(valid_connections) is not int or type(total_connections) is not int \
                 or not 0 <= valid_connections <= total_connections:
-            raise ValueError("Contagem de conexões inválida")
+            raise ValueError("Invalid connection count")
         if not self.can_search():
             return False
         percent = 100.0 * valid_connections / total_connections if total_connections else 100.0
@@ -105,7 +105,7 @@ class RunControl:
 
     def finish_validation(self):
         if self.stage != "validate":
-            raise ValueError("A validação final só pode encerrar a fase de validação")
+            raise ValueError("Final validation can only end the validation phase")
         self._enter("complete", self.clock(), "validated")
 
     def summary(self):
@@ -133,10 +133,10 @@ def copper_connectivity(result, *, exported_copper=None, plane_islands=(), islan
     board = result.board
     terminals = {p.pad_id: p for p in board.pads if p.net_id >= 0 and not p.is_via}
     if len(terminals) != sum(p.net_id >= 0 and not p.is_via for p in board.pads):
-        raise ValueError("Identificadores de terminais duplicados no checkpoint")
+        raise ValueError("Duplicate terminal IDs in the checkpoint")
     via_ids = [p.pad_id for p in result.vias]
     if len(set(via_ids)) != len(via_ids) or set(via_ids) & terminals.keys():
-        raise ValueError("Identificadores de vias duplicados ou conflitantes com terminais")
+        raise ValueError("Via IDs are duplicated or conflict with terminal IDs")
     pads = dict(terminals)
     # Result.board can retain abandoned via sites. Only Result.vias is exported;
     # fixed imported vias are represented as board obstacles.
@@ -151,7 +151,7 @@ def copper_connectivity(result, *, exported_copper=None, plane_islands=(), islan
         net.append(net_id)
         for layer, shape in shapes:
             if not 0 <= layer < len(by_layer):
-                raise ValueError("Cobre em camada desconhecida")
+                raise ValueError("Copper on an unknown layer")
             by_layer[layer].append((node, shape))
         if terminal is not None:
             terminal_node[terminal] = node
@@ -206,7 +206,7 @@ def copper_connectivity(result, *, exported_copper=None, plane_islands=(), islan
             continue
         net_id, layer = result.wire_net[wire], result.wire_layer[wire]
         if not 0 <= layer < len(board.layers):
-            raise ValueError("Trilha em camada desconhecida")
+            raise ValueError("Trace on an unknown layer")
         line = LineString(points)
         node = add(line.buffer(drawn_width(board, net_id, wire, result.stats) / 2, quad_segs=16), net_id, [layer])
         if trace_contacts is not None:
@@ -269,19 +269,19 @@ def verified_connectivity(result):
             return groups
         return copper_connectivity(result)
     if not proof.admissible or not proof.matches_result(result):
-        raise ValueError("A prova nativa não corresponde à geometria atual ou contém impedimentos físicos")
+        raise ValueError("Native verification does not match the current geometry or reports physical obstructions")
     expected = {}
     for pad in result.board.pads:
         if not pad.is_via and pad.net_id >= 0:
             expected.setdefault(pad.net_id, set()).add(pad.pad_id)
     partitions = proof.partitions
     if set(partitions) != set(expected):
-        raise ValueError("A prova nativa não inclui as mesmas redes do projeto")
+        raise ValueError("Native verification covers a different set of nets than the project")
     normalized = {}
     for net, groups in partitions.items():
         flat = [pad for group in groups for pad in group]
         if any(not group for group in groups) or len(flat) != len(expected[net]) or set(flat) != expected[net]:
-            raise ValueError("A prova nativa perdeu ou duplicou terminais do projeto")
+            raise ValueError("Native verification omitted or duplicated project terminals")
         normalized[net] = frozenset(frozenset(group) for group in groups)
     return normalized
 
@@ -323,12 +323,12 @@ class FrozenRouting:
     @classmethod
     def capture(cls, result):
         if len({p.pad_id for p in result.vias}) != len(result.vias):
-            raise ValueError("Identificadores de vias duplicados no checkpoint")
+            raise ValueError("Duplicate via IDs in the checkpoint")
         context = None
         if result.native_proof is not None:
             context = getattr(result.native_proof, "context_sha256", None)
             if not isinstance(context, str) or not context:
-                raise ValueError("A prova nativa não possui identidade do contexto para congelamento")
+                raise ValueError("Cannot freeze native verification without its context ID")
         return cls(verified_connectivity(result), cls._vias(result), copy.deepcopy(result.board.rules),
                    (tuple(result.board.layers), tuple(result.board.unrouted)), cls._fixed(result),
                    context, bool(getattr(result.native_proof, "complete", False)))
@@ -556,7 +556,7 @@ def optimize_geometry(result, control, validate, *, proposals=geometry_candidate
     late computation and early convergence. The caller owns final export.
     """
     if control.stage == "search":
-        raise ValueError("Encerre a busca antes de iniciar a otimização")
+        raise ValueError("End the search before starting optimization")
     if local is not None and result.native_proof is None:
         return _optimize_local(result, control, validate, local, assessment, on_accept)
     # With optimization disabled/expired, even building the connectivity graph

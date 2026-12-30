@@ -39,7 +39,7 @@ def cli_path():
     binary = shutil.which("opencode.exe" if os.name == "nt" else "opencode")
     if binary and Path(binary).is_absolute() and Path(binary).parent != Path.cwd():
         return Path(binary)
-    raise LinkError("OpenCode indisponível. Confira a instalação do CLI v2 e abra-o pelo PowerShell.")
+    raise LinkError("OpenCode unavailable. Check the CLI v2 installation and open it in PowerShell.")
 
 
 def _same(a, b):
@@ -54,15 +54,15 @@ def _run(*args, timeout=15):
                               cwd=ROOT, env=env, timeout=timeout, text=True, encoding="utf-8",
                               errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
-        raise LinkError("OpenCode demorou para responder. Confira o estado antes de tentar novamente.") from None
+        raise LinkError("OpenCode timed out. Check the status before trying again.") from None
     except OSError:
-        raise LinkError("Não foi possível iniciar o utilitário do OpenCode.") from None
+        raise LinkError("Could not start the OpenCode utility.") from None
     if proc.returncode:
         if args[0] == "service":
-            raise LinkError("Abra o OpenCode no PowerShell e atualize a lista.")
+            raise LinkError("Open OpenCode in PowerShell and refresh the list.")
         if "404" in proc.stderr:
-            raise LinkError("A pasta ou a API de conexão não está disponível nesta sessão do OpenCode.")
-        raise LinkError("O OpenCode recusou a operação. Verifique o serviço local, a versão e a pasta selecionada.")
+            raise LinkError("The folder or connection API is unavailable in this OpenCode session.")
+        raise LinkError("OpenCode declined the operation. Check the local service, version and selected folder.")
     return proc.stdout.strip()
 
 
@@ -70,7 +70,7 @@ def _json(text):
     try:
         return json.loads(text)
     except ValueError:
-        raise LinkError("Resposta incompatível do OpenCode. É preciso o CLI com API v2.") from None
+        raise LinkError("Incompatible response from OpenCode. The CLI with API v2 is required.") from None
 
 
 def _service():
@@ -81,14 +81,14 @@ def _service():
     except ValueError:
         local = False
     if not local:
-        raise LinkError("O serviço local do OpenCode não foi confirmado. Abra o OpenCode e atualize.")
+        raise LinkError("Could not verify the local OpenCode service. Open OpenCode and refresh the list.")
 
 
 def projects():
     _service()
     rows = _json(_run("api", "GET", "/api/debug/location"))
     if not isinstance(rows, list):
-        raise LinkError("O OpenCode não forneceu a lista de pastas.")
+        raise LinkError("OpenCode did not provide the folder list.")
     return list(dict.fromkeys(d["directory"] for d in rows if isinstance(d, dict)
                               and isinstance(d.get("directory"), str) and os.path.isabs(d["directory"])))
 
@@ -98,7 +98,7 @@ def _status_rows(directory):
     if (not isinstance(data, dict) or not isinstance(data.get("location"), dict)
             or not _same(data["location"].get("directory"), directory)
             or not isinstance(data.get("data"), list)):
-        raise LinkError("Não foi possível confirmar o projeto ativo do OpenCode.")
+        raise LinkError("Could not verify the active OpenCode project.")
     return {d["name"]: d["status"].get("status") if isinstance(d.get("status"), dict) else d.get("status")
             for d in data["data"] if isinstance(d, dict) and isinstance(d.get("name"), str)}
 
@@ -121,7 +121,7 @@ def _read(path):
         return {}
     if (not isinstance(data, dict) or not re.fullmatch("[a-f0-9]{12}", str(data.get("id", "")))
             or not re.fullmatch("[a-f0-9]{8}", str(data.get("nonce", "")))):
-        raise LinkError("Registro local da integração incompleto. Nenhum servidor foi substituído.")
+        raise LinkError("Local integration record incomplete. No server was replaced.")
     return data
 
 
@@ -148,20 +148,20 @@ def _channel(root, record):
     label = _label(record) + " · stdio"
     found = [r for r in channels(root).values() if r["client"] == label]
     if len(found) > 1:
-        raise LinkError("Há mais de uma sessão com esta identificação. A conexão foi preservada.")
+        raise LinkError("Multiple sessions have this identifier. The connection was preserved.")
     return found[0] if found else None
 
 
 def _guard(row):
     if row and (row.get("busy") or row.get("phase") not in ("base", "saved", "discarded", "failed")):
-        raise LinkError("Há uma busca, operação ou proposta aberta. Finalize-a e salve ou descarte antes de trocar a cópia.")
+        raise LinkError("A search, operation or proposal is still open. Finish it and save or discard it before switching copies.")
 
 
 def _config(root, record):
     python = root / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
     script = root / "astra_mcp.py"
     if not python.is_file() or not script.is_file():
-        raise LinkError("A instalação do Astra está incompleta. Confira o Python local e o servidor MCP.")
+        raise LinkError("Astra installation incomplete. Check local Python and the MCP server.")
     return dict(type="local", command=[str(python), "-I", "-B", "-X", "utf8", str(script)],
                 cwd=str(root), protocol="legacy", pool=False,
                 environment=dict(ASTRA_MCP_BOARD=record["board"], ASTRA_MCP_PCB_UID=record["uid"],
@@ -178,7 +178,7 @@ class Link:
 
     def _check(self):
         if not any(_same(self.directory, folder) for folder in projects()):
-            raise LinkError("A pasta não está ativa no OpenCode. Atualize a lista de pastas.")
+            raise LinkError("The folder is not active in OpenCode. Refresh the folder list.")
         return _status_rows(self.directory)
 
     def inspect(self):
@@ -194,14 +194,14 @@ class Link:
         record, status, row = self.inspect()
         _guard(row)
         if status in ("pending", "connected") and not row:
-            raise LinkError("Há uma conexão sem prévia confirmada. Aguarde a leitura ou verifique o OpenCode.")
+            raise LinkError("A connection has no confirmed preview. Wait for the board to load or check OpenCode.")
         if (record and status == "connected" and row and row.get("board") == board
                 and record["board"] == board and record["uid"] == uid):
             return record, row
         if not re.fullmatch(r"Resultados MCP/copia-[0-9]{8}-[0-9]{6}-[0-9a-f]{10}/editar\.epr[oj]2", board):
-            raise LinkError("Escolha uma cópia validada do catálogo do Astra.")
+            raise LinkError("Choose a validated copy from the Astra catalog.")
         if not (self.root / board).is_file():
-            raise LinkError("A cópia compartilhada não está mais disponível.")
+            raise LinkError("The shared copy is no longer available.")
         current = dict(id=record["id"] if record and status else secrets.token_hex(6),
                        nonce=secrets.token_hex(4), board=board, uid=uid)
         key = _name(current)
@@ -226,9 +226,9 @@ class Link:
                 if state == "connected" and frame and frame["board"] == board:
                     return current, frame
                 if state in ("disabled", "needs_auth", "failed"):
-                    raise LinkError("O OpenCode não conseguiu carregar o MCP local. Verifique a instalação e reconecte.")
+                    raise LinkError("OpenCode could not load the local MCP server. Check the installation and reconnect.")
             time.sleep(.35)
-        raise LinkError("O OpenCode ainda não confirmou a leitura da placa. A cópia local está preservada.")
+        raise LinkError("OpenCode has not yet confirmed that it read the board. The local copy is safe.")
 
     def disconnect(self):
         record, status, row = self.inspect()
@@ -236,8 +236,8 @@ class Link:
             return
         _guard(row)
         if status == "pending" or (status == "connected" and not row):
-            raise LinkError("Aguarde a conexão terminar antes de desconectar.")
+            raise LinkError("Wait for the connection to finish before disconnecting.")
         key = _name(record)
         _run("api", "DELETE", _path(self.directory, "/api/experimental/mcp/" + key), timeout=25)
         if key in _status_rows(self.directory):
-            raise LinkError("O OpenCode ainda está encerrando a conexão. Atualize o estado.")
+            raise LinkError("OpenCode is still disconnecting. Refresh the status.")

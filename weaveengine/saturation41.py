@@ -6,6 +6,7 @@ one progress mark and counters per variant here, never any board geometry.
 from time import monotonic, sleep
 
 from weaveengine.settings import Settings
+from weaveengine.completion_source41 import can_recover_copper
 
 
 class Saturation41:
@@ -16,7 +17,7 @@ class Saturation41:
         self.control, self.emit = control, emit
         self.mode, self.minutes, self.reply = mode, minutes, reply
         self.stall_minutes = stall_minutes
-        self.stall_label = "1 minuto" if stall_minutes == 1 else f"{stall_minutes} minutos"
+        self.stall_label = "1 minute" if stall_minutes == 1 else f"{stall_minutes} minutes"
         self.requested = False
         self.declined = False
         self.valid = self.total = self.token = 0
@@ -46,8 +47,8 @@ class Saturation41:
     def _decline(self, *, timeout=False):
         self.pending = False
         self.declined = True
-        self._notify("declined", "Tempo de resposta encerrado. A recuperação não será iniciada."
-                     if timeout else "Recuperação intensiva recusada para esta execução.")
+        self._notify("declined", "Time to respond has expired. Skipping recovery."
+                     if timeout else "Intensive recovery declined for this run.")
 
     def dismiss(self):
         """Invalidate an outstanding question, including any delayed Yes."""
@@ -57,18 +58,19 @@ class Saturation41:
                 self._decline()
             else:
                 self.pending = False
-                self._notify("dismiss", "O estado da busca mudou. Solicitação encerrada.")
+                self._notify("dismiss", "Search status changed. The previous request has been closed.")
 
     def checkpoint(self, result):
         """Call only after retention by the global validator, never a preview."""
         stats = result.stats
         valid, total = stats.get("routed", 0), stats.get("connections", 0)
-        if (not result.board.native_easyeda or result.native_proof is not None
+        if (result.native_proof is not None
                 or not (result.polylines or result.vias) or result.violations
                 or not (stats.get("bounded_checkpoint") or stats.get("final_accepted"))
                 or stats.get("final_drc_ok") is False or stats.get("final_accepted") is False
                 or stats.get("memory_safety") or stats.get("resource_limited")
-                or stats.get("native_validation_required") or not 0 < valid < total):
+                or stats.get("native_validation_required") or not 0 < valid < total
+                or not can_recover_copper(result)):
             self.dismiss()
             self.valid = self.total = 0
             self._latest = None
@@ -128,14 +130,14 @@ class Saturation41:
                 with self.reply.get_lock():
                     self.reply.value = 0
                 self.pending = True
-                why = f"A busca está há pelo menos {self.stall_label} sem nova ligação validada."
-                self._notify("ask", f"{why} Há {self.valid} de {self.total} ligações "
-                             f"válidas. Iniciar a recuperação intensiva por até {self.minutes} min, "
-                             "respeitando o tempo restante da busca? Ao esgotar as estratégias, "
-                             "o Astra espera uma resposta por no máximo 60 s antes do acabamento.")
+                why = f"No new connection has been verified for at least {self.stall_label}."
+                self._notify("ask", f"{why} {self.valid} of {self.total} connections "
+                             f"verified. Start intensive recovery for up to {self.minutes} min "
+                             "within the remaining search time? When search strategies run out, "
+                             "Astra waits up to 60 seconds for your reply before finishing.")
                 return False
         self.requested = True
-        self._notify("switch", "Encerrando a negociação para recuperar uma ligação por vez.")
+        self._notify("switch", "Ending negotiation to recover one connection at a time.")
         return True
 
     def exhausted(self, result):
@@ -146,11 +148,11 @@ class Saturation41:
             return False
         ready_at = self._ready_at()
         if self.control.deadline is not None and ready_at >= self.control.deadline:
-            self._notify("skipped", f"O prazo de busca não permite aguardar {self.stall_label} sem ganho. "
-                         "Seguindo para o acabamento.")
+            self._notify("skipped", f"Too little search time remains to wait {self.stall_label} without a gain. "
+                         "Moving on to finishing.")
             return False
         if self.control.clock() < ready_at:
-            self._notify("waiting", f"Estratégias esgotadas. Aguardando completar {self.stall_label} sem ganho.",
+            self._notify("waiting", f"Search strategies exhausted. Waiting for {self.stall_label} without a gain.",
                          ready_at=ready_at)
             while self._active():
                 left = ready_at - self.control.clock()

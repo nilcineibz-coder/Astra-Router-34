@@ -133,18 +133,18 @@ def watching(folder):
 
 def picture(folder, name):
     if not PICTURE.fullmatch(name) or not _safe(folder) or not _safe(folder / name):
-        raise ValueError("Identificador do desenho inválido.")
+        raise ValueError("Invalid drawing ID.")
     with (folder / name).open("rb") as f:
         blob = f.read(LIMIT + 1)
     if len(blob) > LIMIT:
-        raise ValueError("Limite do desenho excedido.")
+        raise ValueError("Drawing size limit exceeded.")
     dec = zlib.decompressobj()
     raw = dec.decompress(blob, LIMIT+1)
     if len(raw) > LIMIT or not dec.eof:
-        raise ValueError("Desenho incompleto.")
+        raise ValueError("Incomplete drawing.")
     data = json.loads(raw)
     if not isinstance(data, dict):
-        raise ValueError("Desenho inválido.")
+        raise ValueError("Invalid drawing.")
     return data
 
 
@@ -158,7 +158,7 @@ def _best_effort(fn):
         except Exception as e:
             # No project data, tokens or wire coordinates in the logs.
             if not self._warned:
-                logging.getLogger(__name__).warning("Monitor MCP indisponível (%s)", type(e).__name__)
+                logging.getLogger(__name__).warning("MCP monitor unavailable (%s)", type(e).__name__)
                 self._warned = True
     return run
 
@@ -178,7 +178,7 @@ class LiveFeed:
     """One visual channel per open MCP session, independent of network credentials."""
 
     def __init__(self, root, transport, client):
-        name = re.sub(r"[^\w .()/-]", "", str(client))[:42].strip() or "Cliente MCP"
+        name = re.sub(r"[^\w .()/-]", "", str(client))[:42].strip() or "MCP client"
         self._id = secrets.token_hex(12)
         self.folder = location(root) / self._id
         self._lock = threading.Lock()
@@ -193,7 +193,7 @@ class LiveFeed:
         filename = secrets.token_hex(10) + ".z"
         payload = _encode(data)
         if len(payload) > LIMIT:
-            raise ValueError("Limite do desenho excedido.")
+            raise ValueError("Drawing size limit exceeded.")
         _publish(self.folder / filename, zlib.compress(payload, 1))
         return filename
 

@@ -71,7 +71,7 @@ def test_default_cannot_relax_and_explicit_classes_are_not_rewritten(tmp_path):
     path.write_text(KICAD_STYLE.replace("(wiring)", "(wiring)").replace(
         '(class kicad_default', '(class power GND (rule (width 1000) (clearance 600))) (class sensitive "Net-(R1-Pad2)" (rule (width 250))) (class kicad_default'), encoding="utf-8")
     original = read_dsn(str(path))
-    with pytest.raises(ValueError, match="Bom"):
+    with pytest.raises(ValueError, match="Good"):
         Settings().apply_rules(copy.deepcopy(original), relaxed=True)
     for relaxed in (False, True):
         design = copy.deepcopy(original)
@@ -147,7 +147,7 @@ def test_export_validates_before_replacing_existing_file(tmp_path):
     sidecar = json.loads((tmp_path / "board.ses.dfm.json").read_text(encoding="utf-8"))
     assert sidecar["ses_sha256"] == hashlib.sha256(saved).hexdigest()
     result.polylines[1] = [(3, 5.25), (15, 5.25)]  # actual copper gap .05, below the fabrication floor
-    with pytest.raises(ValueError, match="Ruim"):
+    with pytest.raises(ValueError, match="Poor"):
         export_checked(design, result, str(path), replace(settings, require_good_dfm=False), (.2, .3))
     assert path.read_bytes() == saved
     assert json.loads((tmp_path / "board.ses.rejected.dfm.json").read_text(encoding="utf-8"))["grade"] == "bad"
@@ -158,7 +158,7 @@ def test_reasonable_export_requires_unlocked_good_floor(tmp_path):
     design, result = design_with_lines()
     design.board.rules.trace_width = .15
     path = str(tmp_path / "reasonable.ses")
-    with pytest.raises(ValueError, match="Razoável"):
+    with pytest.raises(ValueError, match="Fair"):
         export_checked(design, result, path, Settings(), (.2, .3))
     assert export_checked(design, result, path, Settings(require_good_dfm=False), (.2, .3))[1]["grade"] == "reasonable"
 
@@ -184,7 +184,7 @@ def test_native_completion_does_not_claim_ses_contains_planes(stale):
     assert dfm["native_checkpoint"]["matches_result"] is not stale
     assert dfm["ses_connectivity"] == dict(valid=0, total=1, complete=False, verified=True,
                                             scope="ses_and_imported_fixed_copper", contains_planes=False)
-    assert "SES não contém" in dfm["routing_complete_note"]
+    assert "SES omits" in dfm["routing_complete_note"]
 
 
 def test_same_net_vias_still_need_manufacturable_hole_spacing(tmp_path):
@@ -219,7 +219,7 @@ def test_smd_copper_limit_is_separate_from_mask_colour():
                          Pad.rect(11, 5.12, 4, 1, 1, 1, layers=frozenset({0}))]
     dfm = report(design, Settings(require_good_dfm=False))
     assert dfm["grade"] == "bad"
-    assert any(x["item"].startswith("Cobre entre pads") and x["grade"] == "bad" for x in dfm["items"])
+    assert any(x["item"].startswith("Copper between SMD pads") and x["grade"] == "bad" for x in dfm["items"])
 
 
 def test_mask_and_hole_clearances_reach_the_search_rules():
@@ -309,5 +309,5 @@ def test_real_routing_and_export_follow_selected_profile(tmp_path, monkeypatch):
     assert len(result.stats["dfm_attempts"]) == 1
     measured, dfm = export_checked(design, result, str(tmp_path / "real.ses"), settings, want)
     assert measured.ok and measured.traces > 0
-    assert dfm["label"] == "Bom"
+    assert dfm["label"] == "Good"
     assert len(built) == 1  # derive cost parameters from the actual map, without building a throwaway map

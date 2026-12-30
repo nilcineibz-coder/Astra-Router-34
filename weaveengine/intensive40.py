@@ -2,7 +2,7 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from copy import copy
-from math import dist
+from math import dist, isfinite
 from time import monotonic
 
 from shapely.geometry import LineString
@@ -20,6 +20,35 @@ class StopWork(Exception):
     pass
 
 
+def _through_stack(design):
+    """A generated via in the local editor spans every layer, including unrouted ones."""
+    if not design.via_shapes:
+        # The SES writer builds a round through stack from the configured rules.
+        return True
+    layers = set(design.board.layers + design.board.unrouted)
+    diameters = set()
+    for desc in design.via_shapes:
+        if len(desc) not in (3, 5) or desc[0] != "circle" or desc[1] not in layers:
+            return False
+        diameter = float(desc[2])
+        if not isfinite(diameter) or diameter <= 0 or any(float(v) != 0 for v in desc[3:]):
+            return False
+        layers.remove(desc[1])
+        diameters.add(diameter)
+    return not layers and len(diameters) == 1
+
+
+def _eligible_net(editor, net):
+    if editor.board.native_easyeda:
+        return True
+    # A DSN zone boundary does not prove continuity after the CAD tool refills it.
+    # Never extend a narrower search-time exception to a new class-width trace.
+    rules = editor.design.board.rules
+    floor = max(rules.width(net), rules.electrical_min_width)
+    return (net not in editor.board.plane_nets and net not in editor.design.board.plane_nets
+            and editor.width(net) >= floor - 1e-9)
+
+
 def workers(requested, info):
     """All strategies still run in serial mode. They share a read-only spatial index."""
     load=info.used_fraction
@@ -32,7 +61,7 @@ def rank(groups, editor, visits):
     centres={i:p.centre for i,p in editor._pads.items() if not p.is_via}
     queue=[]
     for n,parts in groups.items():
-        if len(parts)<2 or n<0:
+        if len(parts)<2 or n<0 or not _eligible_net(editor,n):
             continue
         # Use the closest terminal in each actual group even if the old
         # minimum spanning tree used two pins on opposite sides of the PCB.
@@ -95,6 +124,13 @@ def score(editor,offer):
 def apply(editor,net,offer):
     """Build one disposable branch. Adjust all dependent records or none at all."""
     old=editor.result
+    if not old.board.native_easyeda:
+        if not _eligible_net(editor,net):
+            raise ValueError("Plane net or width incompatible with the DSN class.")
+        if (offer['vias'] or offer.get('moved_vias')) and not _through_stack(editor.design):
+            raise ValueError("Recovery requires round through vias.")
+        if offer.get('necks') or any(w < editor.width(net)-1e-9 for _,w,_ in offer['lines']):
+            raise ValueError("The DSN does not authorize local neck-downs.")
     draft=_candidate(old)
     draft.teardrops=dict(old.teardrops)
     draft.wire_layer=dict(old.wire_layer)
@@ -105,21 +141,21 @@ def apply(editor,net,offer):
     draft.stats.pop('quality33',None)
     for wire,path in offer['moves'].items():
         if not push40._mobile(editor,wire):
-            raise ValueError("Trilha protegida")
+            raise ValueError("Protected trace")
         draft.polylines[wire]=list(path)
     moved=offer.get('moved_vias',{})
     if not set(moved).issubset(v.pad_id for v in old.vias) or editor._fixed_vias.intersection(moved):
-        raise ValueError("Via protegida ou ausente")
+        raise ValueError("Via is locked or missing")
     for i,via in enumerate(draft.vias):
         if via.pad_id in moved:
             draft.vias[i]=Pad.circle(via.pad_id,*moved[via.pad_id],via.radius,via.net_id,via.name,is_via=True)
     if len(offer['vias'])>editor.settings.max_vias or (offer['vias'] and not editor.settings.use_vias):
-        raise ValueError("Limite de vias")
+        raise ValueError("Via limit")
     for i,xy in enumerate(offer['vias']):
         draft.vias.append(Pad.circle(editor._next_pad+i,*xy,editor._check.via_radius,net,is_via=True))
     for i,(k,width,pts) in enumerate(offer['lines']):
         if not 0<=k<len(draft.board.layers) or not draft.board.can_route(net,k):
-            raise ValueError("Camada reservada")
+            raise ValueError("Reserved layer")
         w=editor._next+i
         draft.polylines[w]=list(pts)
         draft.wire_net[w]=net
@@ -128,7 +164,7 @@ def apply(editor,net,offer):
             pid=offer.get('necks',{}).get(i)
             pin=editor._pads.get(pid)
             if pin is None or pin.net_id!=net or not pin.on(k):
-                raise ValueError("Afinamento sem acesso identificado")
+                raise ValueError("No pad access identified for neck-down")
             draft.stats['local_necks'][w]=dict(pad=pid,name=pin.name,net=draft.board.net_names[net],
                 layer=k,level=0,width_mm=width,at=pts[0],length_mm=LineString(pts).length,access_bom=True)
             draft.stats['fanout_wires'].append(w)
@@ -139,7 +175,7 @@ def apply(editor,net,offer):
 def _witness_ok(draft,witness,check):
     net,a,b=witness
     if net in draft.board.plane_nets:
-        return True  # the mandatory audit repours the plane
+        return draft.board.native_easyeda  # only the native audit can repour this plane
     groups=channel40.copper_access(draft,net,check)['groups'].get(net,())
     return any(a in part and b in part for part in groups)
 
@@ -149,19 +185,26 @@ def _regional(cp,editor,witness,check):
     _,a,b=witness
     stats=dict(draws=0,windows=0,maps=0,solves=0,guided=0,iterations=0,links=0,
                field_seconds=0.,blocked=Counter())
-    for draft,_ in _topology(cp,cp[2],editor._pads[a],editor._pads[b],None,check,stats):
+    for draft,_ in _topology(cp,editor.settings,editor._pads[a],editor._pads[b],None,check,stats):
         yield draft,dict(lane="topology",moves={},vias=[],lines=[])
 
 
 def run(checkpoint,seconds,save,emit,cancelled,*,parallel=3,neck=True,push=True):
     if not 0<seconds<=86400 or not 1<=parallel<=3:
-        raise ValueError("Prazo ou paralelismo inválido")
+        raise ValueError("Invalid time limit or worker count")
     cp=checkpoint
-    _,base,settings,_=cp
-    if (not base.board.native_easyeda or base.native_proof or settings.ignore_keepouts
+    design,base,settings,_=cp
+    if (base.board.native_easyeda != design.board.native_easyeda or base.native_proof or settings.ignore_keepouts
             or settings.native_plane_validation or base.stats.get('native_validation_required')
             or base.violations or not base.stats.get('final_accepted') or not base.stats.get('final_drc_ok')):
-        raise ValueError("Use um resultado EasyEDA aprovado internamente com todas as restrições ativas.")
+        raise ValueError("Use a verified EasyEDA or DSN result with all restrictions enabled.")
+    if not base.board.native_easyeda:
+        neck = False
+        if not _through_stack(design):
+            # Restrict proposals, never the settings saved with a checkpoint.
+            settings = copy(settings)
+            settings.use_vias = settings.slide_vias = False
+    names = design.net_names
     started=monotonic()
     deadline=started+seconds
     def check():
@@ -175,7 +218,7 @@ def run(checkpoint,seconds,save,emit,cancelled,*,parallel=3,neck=True,push=True)
     log("base",valid=count,total=total,seconds=seconds,neck=neck,push=push)
     prior=_partitions(base)
     if connection_counts(prior)!=(initial,total):
-        raise ValueError("A conectividade inicial difere da contagem salva.")
+        raise ValueError("Initial connectivity differs from the saved count.")
     if base.stats.get('checkpoint_pad_groups'):
         require_saved_contacts(base.stats['checkpoint_pad_groups'],prior,cp[0].net_names)
     # Do not retain any mutable router journal in exploratory drafts.
@@ -195,7 +238,7 @@ def run(checkpoint,seconds,save,emit,cancelled,*,parallel=3,neck=True,push=True)
             while count<total:
                 check()
                 if editor is None:
-                    editor=ManualEditor(*cp)
+                    editor=ManualEditor(cp[0], cp[1], settings, cp[3])
                     pending=rank(prior,editor,visits)
                 if not pending:
                     break
@@ -209,7 +252,7 @@ def run(checkpoint,seconds,save,emit,cancelled,*,parallel=3,neck=True,push=True)
                 info=memory_info()
                 width=workers(parallel,info)
                 check()
-                log('target',job=jobs,depth=depth,net=editor.board.net_names[n],src=pa.name,dst=pb.name,
+                log('target',job=jobs,depth=depth,net=names[n],src=pa.name,dst=pb.name,
                     witness=witness,workers=width,ram=info.used_fraction,memory=process_memory(),
                     valid=count,span=round(span,3))
                 sides=channel40.contacts(editor,prior,witness,check)
@@ -232,7 +275,16 @@ def run(checkpoint,seconds,save,emit,cancelled,*,parallel=3,neck=True,push=True)
                         if len(tried)>=384:
                             tried.clear()
                         tried.add(signature)
-                        yield apply(editor,n,offer),offer
+                        try:
+                            proposal = apply(editor,n,offer)
+                        except ValueError as exc:
+                            if base.board.native_easyeda:
+                                raise
+                            # An incompatible stack, reserved layer or frozen
+                            # object disqualifies this proposal only.
+                            log('rejected',job=jobs,lane=offer['lane'],reason=str(exc)[:440])
+                            continue
+                        yield proposal,offer
                     if depth>=1 and (info.used_fraction or 0.)<.89:
                         # Expanding a live topological window complements the
                         # three searches, only for a remaining hard case.
@@ -265,7 +317,7 @@ def run(checkpoint,seconds,save,emit,cancelled,*,parallel=3,neck=True,push=True)
                     event=dict(job=jobs,lane=offer['lane'],valid=after,gain=after-count,
                                moved=len(offer['moves']),via_moves=len(offer.get('moved_vias',{})),
                                vias=len(checked[1].vias),necks=len(offer.get('necks',{})),
-                               net=editor.board.net_names[n],src=pa.name,dst=pb.name)
+                               net=names[n],src=pa.name,dst=pb.name)
                     checked[1].stats['intensive40']=event.copy()
                     save(checked)
                     log('accepted',**event)

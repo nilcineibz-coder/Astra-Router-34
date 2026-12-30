@@ -31,7 +31,7 @@ def test_regional_negotiation_limits_are_editable_in_their_own_tab(app, tmp_path
     editor = SettingsDialog(Settings(), str(tmp_path / "settings.json"))
     tabs = editor.findChild(QTabWidget)
     tab = next(tabs.widget(i) for i in range(tabs.count())
-               if tabs.tabText(i) == "Negociação e recuperação local")
+               if tabs.tabText(i) == "Negotiation and local recovery")
     names = ("negociacao_mesmo_bloqueio", "negociacao_bloqueios_diferentes")
     assert tab.isAncestorOf(editor.controls["negociacao_adicional_min"])
     assert [editor.controls[name].value() for name in names] == [5, 10]
@@ -53,9 +53,9 @@ def test_native_release_controls_stay_inactive_with_old_settings(app, tmp_path, 
     editor = SettingsDialog(chosen, str(tmp_path / "settings.json"), embedded=True)
     editor.set_context(chosen, editor.path, design=Design("dsn-only", demo_board()))
     tabs = editor.findChild(QTabWidget)
-    assert "Planos (integração adiada)" in [tabs.tabText(i) for i in range(tabs.count())]
+    assert "Planes (unavailable)" in [tabs.tabText(i) for i in range(tabs.count())]
     assert "DSN → SES" in editor.native_status.text()
-    assert "desativadas" in editor.native_status.text()
+    assert "disabled" in editor.native_status.text()
     assert editor.native_editor.isHidden() and not editor.native_editor.isEnabled()
     for mode in ("legacy", "phased"):
         editor.writers["execution_mode"](mode)
@@ -94,7 +94,7 @@ def test_native_release_export_cannot_start_work_even_with_proof(app, tmp_path, 
     assert not window.export_native(str(destination))
     window.export_native_dialog()
     assert window.native_job is None and not destination.exists()
-    assert "adiadas e desativadas" in window.log.toPlainText()
+    assert "Native KiCad and EasyEDA integrations are disabled" in window.log.toPlainText()
     window.close()
 
 
@@ -145,7 +145,7 @@ def test_phase_controls_persist_independent_limits_and_disable_legacy(app, tmp_p
     path = str(tmp_path / "phase-settings.json")
     editor = SettingsDialog(chosen, path, embedded=True)
     tabs = editor.findChild(QTabWidget)
-    assert "Metas e fases" in [tabs.tabText(i) for i in range(tabs.count())]
+    assert "Goals and phases" in [tabs.tabText(i) for i in range(tabs.count())]
     assert editor.controls["search_time_limit"].isEnabled()
     assert not editor.controls["time_limit"].isEnabled()
     assert editor.settings() == chosen
@@ -166,7 +166,7 @@ def test_phase_controls_persist_independent_limits_and_disable_legacy(app, tmp_p
     saved = []
     editor.saved.connect(saved.append)
     editor._save()
-    assert not saved and "pelo menos uma meta" in editor.feedback.text()
+    assert not saved and "at least one search target" in editor.feedback.text()
     editor.writers["search_time_limit"](.1)
     assert editor.validate_configuration()  # time alone is an enabled goal
     assert editor.findChild(QDoubleSpinBox, "connection_target").maximum() == 100
@@ -222,39 +222,39 @@ def test_execution_events_show_actual_phase_without_legacy_eta(app, tmp_path, mo
     window.job.events = [{"type": "execution", "stage": "search", "valid": 3, "total": 10,
                           "remaining_seconds": 30}]
     window.pump()
-    assert window.pass_label.text() == "Busca"
-    assert "conexões válidas: 3/10" in window.phase_label.text()
-    assert "limite restante da fase:" in window.time_label.text()
+    assert window.pass_label.text() == "Search"
+    assert "valid connections: 3/10" in window.phase_label.text()
+    assert "phase time remaining:" in window.time_label.text()
     assert window.progress.maximum() == 0  # No fabricated overall completion estimate.
     phase_before = dict(window.execution)
-    window.job.events = [{"type": "native_validation", "stage": "drc", "text": "Preenchendo e verificando planos"}]
+    window.job.events = [{"type": "native_validation", "stage": "drc", "text": "Filling and checking planes"}]
     window.pump()
-    assert "Preenchendo e verificando planos" in window.log.toPlainText()
+    assert "Filling and checking planes" in window.log.toPlainText()
     assert window.execution == phase_before
-    assert window.pass_label.text() == "Busca" and "3/10" in window.phase_label.text()
-    assert "limite restante da fase:" in window.time_label.text()
+    assert window.pass_label.text() == "Search" and "3/10" in window.phase_label.text()
+    assert "phase time remaining:" in window.time_label.text()
     window.job.events = [{"type": "execution", "stage": "optimize", "reason": "connection_target",
                           "remaining_seconds": 20}]
     window.pump()
-    assert window.pass_label.text() == "Otimização"
-    assert "sem criar novas vias" in window.phase_label.text()
+    assert window.pass_label.text() == "Optimization"
+    assert "without adding vias" in window.phase_label.text()
     assert "3/10" in window.phase_label.text()
     window.job.events = [{"type": "execution", "stage": "validate", "reason": "optimization_time"}]
     window.pump()
-    assert window.pass_label.text() == "Validação final"
-    assert "fora dos limites" in window.time_label.text()
-    assert "restante" not in window.time_label.text()
+    assert window.pass_label.text() == "Final validation"
+    assert "separate from" in window.time_label.text()
+    assert "remaining" not in window.time_label.text()
     assert window.execution["until"] is None
     window.job.events = [{"type": "memory_sample", "workers": [{}, {}], "used_fraction": .86}]
     window.pump()
     assert "86.0%" in window.statusBar().currentMessage()
-    assert "2 trabalhador(es)" in window.statusBar().currentMessage()
+    assert "active search workers: 2" in window.statusBar().currentMessage()
     window.job.events = [{"type": "execution", "stage": "optimize", "reason": "memory_safety"}]
     window.pump()
-    assert "limite de memória atingido" in window.phase_label.text()
+    assert "memory limit reached" in window.phase_label.text()
     window.job.events = [{"type": "execution", "stage": "complete"}]
     window.pump()
-    assert window.pass_label.text() == "Concluído"
+    assert window.pass_label.text() == "Complete"
     assert window.progress.maximum() == 1000 and window.progress.value() == 1000
     window.job = None
     window.close()
@@ -270,10 +270,10 @@ def test_new_tab_saves_and_reloads_each_project(app, tmp_path, monkeypatch):
     window = MainWindow(global_path)
     window.interactive = False
     assert window.main_tabs.count() == 5
-    assert window.main_tabs.tabText(4) == "Doações"
-    assert window.main_tabs.tabText(3) == "Assistência"
-    assert window.main_tabs.tabText(2) == "IA ao vivo"
-    assert window.main_tabs.tabText(1) == "Configuração do roteamento"
+    assert window.main_tabs.tabText(4) == "Donations"
+    assert window.main_tabs.tabText(3) == "Assistance"
+    assert window.main_tabs.tabText(2) == "Live AI"
+    assert window.main_tabs.tabText(1) == "Routing settings"
     assert window.open(a)
     assert window.settings.seed == 9
     window.configuration.writers["workers"](2)
@@ -309,9 +309,9 @@ def test_native_validation_failure_labels_preserved_checkpoint_without_repeating
         execution=dict(search_stop_reason=search_reason, cancelled=False)))
     window.say("Verificação nativa interrompida: KiCad indisponível")
     window._finished(dict(result=result, design=design, want=(.2, .3), settings=Settings(), seconds=2.0))
-    assert window.pass_label.text() == "Checkpoint preservado"
-    assert "1/2 conexões verificadas" in window.phase_label.text()
-    assert "interrompida pela verificação nativa" in window.phase_label.text()
+    assert window.pass_label.text() == "Checkpoint preserved"
+    assert "1/2 connections verified" in window.phase_label.text()
+    assert "native check interrupted" in window.phase_label.text()
     assert window.log.toPlainText().count("KiCad indisponível") == 1
     window.close()
 
@@ -353,12 +353,12 @@ def test_final_variant_snapshot_is_labelled_provisional_during_phase(app, tmp_pa
     window = MainWindow(str(tmp_path / "preview.json"))
     window.interactive = False
     window.execution = dict(stage="search", valid=3, total=10)
-    window.phase_label.setText("conexões válidas: 3/10")
+    window.phase_label.setText("valid connections: 3/10")
     window._draw_snapshot(dict(variant=0, final=True, wires=[], open=[], vias=[], routed=10, total=10,
                                rounds=0, overflow=0, length=0, per_layer={}))
-    assert window.stats["routed"].text() == "10 / 10 (prévia)"
-    assert "ainda não validada" in window.stats["showing"].text()
-    assert window.phase_label.text() == "conexões válidas: 3/10"
+    assert window.stats["routed"].text() == "10 / 10 (preview)"
+    assert "not yet validated" in window.stats["showing"].text()
+    assert window.phase_label.text() == "valid connections: 3/10"
     window.close()
 
 
@@ -369,7 +369,7 @@ def test_invalid_settings_cannot_be_saved(app, tmp_path):
     saved = []
     editor.saved.connect(saved.append)
     editor._save()
-    assert not saved and "diâmetro" in editor.feedback.text()
+    assert not saved and "diameter" in editor.feedback.text()
     editor.deleteLater()
 
 
@@ -409,13 +409,13 @@ def test_configuration_is_locked_while_job_runs(app, tmp_path, monkeypatch):
 def test_dfm_choices_roundtrip_and_mode_preserves_them(app, tmp_path):
     settings = Settings(solder_mask_color="black", copper_weight="2oz", require_good_dfm=False)
     editor = SettingsDialog(settings, str(tmp_path / "dfm.json"), embedded=True)
-    assert "Preta" in editor.dfm_preview.text()
+    assert "Black" in editor.dfm_preview.text()
     editor.findChild(QComboBox, "routing_mode").setCurrentIndex(0)
     selected = editor.settings()
     assert selected.solder_mask_color == "black" and selected.copper_weight == "2oz"
     assert not selected.require_good_dfm
     editor.findChild(QComboBox, "solder_mask_color").setCurrentIndex(0)
-    assert "Verde" in editor.dfm_preview.text()
+    assert "Green" in editor.dfm_preview.text()
     editor.settings().save(editor.path)
     assert Settings.load(editor.path) == editor.settings()
     from tests.test_fabrication import design_with_lines
@@ -423,8 +423,8 @@ def test_dfm_choices_roundtrip_and_mode_preserves_them(app, tmp_path):
     design, _ = design_with_lines()
     design.board.rules.trace_width = .15
     editor.show_dfm_report(report(design, Settings()))
-    assert "Razoável" in editor.dfm_result.text() and "Largura mínima" in editor.dfm_result.text()
-    assert "Pendente:" in editor.dfm_result.text()
+    assert "Fair" in editor.dfm_result.text() and "minimum width" in editor.dfm_result.text()
+    assert "Pending:" in editor.dfm_result.text()
     editor.deleteLater()
 
 
@@ -440,14 +440,14 @@ def test_import_comparison_honours_and_remembers_original_rule_choice(app, tmp_p
         for dialog in QApplication.topLevelWidgets():
             if isinstance(dialog, QMessageBox):
                 for button in dialog.buttons():
-                    if button.text() == "Manter originais":
+                    if button.text() == "Keep original rules":
                         selected.append(dialog.informativeText())
                         button.click()
                         return
                 dialog.reject()
     QTimer.singleShot(0, choose_original)
     assert window.open(path)
-    assert selected and "Largura das trilhas" in selected[0]
+    assert selected and "Trace width" in selected[0]
     assert window.settings.fabrication_profile == "original"
     assert Settings.load(project_path(path)).fabrication_profile == "original"
     assert window.open(path)  # saved decision: no second modal dialog

@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
 
 from weaveengine import HOME, __version__, accel, features, safe_output
 from weaveengine.config_text import CONFIG_TEXT, INTERACTIONS, NATIVE_INTEGRATIONS_NOTE, REPULSION_RANGES
+from weaveengine.completion_source41 import is_dsn, require_dsn_identity
+from weaveengine.intensive_view40 import DSN_NOTE, can_recover
 from weaveengine.cli import narrowed_note, plane_left_note, unreachable_note
 from weaveengine.io.check import measure
 from weaveengine.io.dsn import read_dsn
@@ -735,16 +737,16 @@ class NetSelectionDialog(QDialog):
 
     def __init__(self, available, selected, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Selecionar redes")
+        self.setWindowTitle("Select nets")
         layout = QVBoxLayout(self)
         search = QLineEdit()
-        search.setPlaceholderText("Filtrar pelo nome da rede")
+        search.setPlaceholderText("Filter by net name")
         layout.addWidget(search)
         self.list = QListWidget()
         self.list.setObjectName("net_choices")
         known = set(available)
         for name in sorted(known | set(selected)):
-            item = QListWidgetItem(name if name in known else name + " (não encontrada no projeto)")
+            item = QListWidgetItem(name if name in known else name + " (not found in this project)")
             item.setData(Qt.UserRole, name)
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Checked if name in selected else Qt.Unchecked)
@@ -753,8 +755,8 @@ class NetSelectionDialog(QDialog):
             text.casefold() not in self.list.item(i).data(Qt.UserRole).casefold()) for i in range(self.list.count())])
         layout.addWidget(self.list)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("Usar redes selecionadas")
-        buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
+        buttons.button(QDialogButtonBox.Ok).setText("Use selected nets")
+        buttons.button(QDialogButtonBox.Cancel).setText("Cancel")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -768,9 +770,9 @@ class NetSelectionDialog(QDialog):
 class LayerPolicyEditor(QWidget):
     """Physical layers and exact named nets, with no raw JSON in the user flow."""
 
-    MODES = (("free", "Livre"), ("preferred", "Redes preferenciais"),
-             ("exclusive", "Somente redes escolhidas"), ("forbidden", "Proibir redes escolhidas"),
-             ("blocked", "Bloquear novas trilhas"))
+    MODES = (("free", "Unrestricted"), ("preferred", "Preferred nets"),
+             ("exclusive", "Only selected nets"), ("forbidden", "Block selected nets"),
+             ("blocked", "Block new traces"))
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -780,7 +782,7 @@ class LayerPolicyEditor(QWidget):
         self._raw = []
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.context = QLabel("Abra uma placa para configurar suas camadas e redes.")
+        self.context = QLabel("Open a board to configure its layers and nets.")
         self.context.setWordWrap(True)
         layout.addWidget(self.context)
         self.error = QLabel()
@@ -790,16 +792,16 @@ class LayerPolicyEditor(QWidget):
         layout.addWidget(self.error)
         self.table = QTableWidget(0, 4)
         self.table.setObjectName("layer_policies")
-        self.table.setHorizontalHeaderLabels(["Camada", "Uso das trilhas", "Redes", "Fator"])
+        self.table.setHorizontalHeaderLabels(["Layer", "Trace policy", "Nets", "Factor"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
         self.table.setMinimumHeight(230)
         self.table.verticalHeader().hide()
         layout.addWidget(self.table)
-        self.remove = QPushButton("Limpar regra da camada selecionada")
+        self.remove = QPushButton("Clear rule for selected layer")
         self.remove.clicked.connect(self._clear_selected)
         layout.addWidget(self.remove)
-        self.reset_invalid = QPushButton("Descartar políticas inválidas")
+        self.reset_invalid = QPushButton("Discard invalid policies")
         self.reset_invalid.clicked.connect(lambda: self.load([]))
         self.reset_invalid.hide()
         layout.addWidget(self.reset_invalid)
@@ -814,7 +816,7 @@ class LayerPolicyEditor(QWidget):
             normalized = validate_policies(rows)
         except ValueError as error:
             self._invalid = True
-            self.error.setText(f"Políticas inválidas: {error}\nO roteamento fica bloqueado até corrigir ou descartar essas políticas.")
+            self.error.setText(f"Invalid policies: {error}\nRouting is blocked until you correct or discard these policies.")
             normalized = []
         else:
             self._invalid = False
@@ -841,10 +843,10 @@ class LayerPolicyEditor(QWidget):
             title = QTableWidgetItem(name)
             title.setFlags(title.flags() & ~Qt.ItemIsEditable)
             if self.design and name not in physical:
-                title.setText(name + " (não encontrada)")
+                title.setText(name + " (not found)")
                 title.setForeground(QColor("#d9534f"))
             elif self.design and name in self.design.board.unrouted:
-                title.setToolTip("Camada física importada sem roteamento de trilhas. Esta política não a torna roteável.")
+                title.setToolTip("Traces cannot be routed on this imported physical layer. This policy cannot enable routing on it.")
             self.table.setItem(index, 0, title)
             mode = QComboBox()
             for key, text in self.MODES:
@@ -857,7 +859,7 @@ class LayerPolicyEditor(QWidget):
             factor = QLineEdit(str(row["preference_factor"]))
             factor.setMaximumWidth(100)
             factor.setPlaceholderText("0,5")
-            factor.setToolTip("Multiplica o custo das trilhas das redes preferidas nesta camada. Menor valor favorece mais; 1 não reduz o custo.")
+            factor.setToolTip("Multiplies the trace cost for preferred nets on this layer. Lower values increase preference. A factor of 1 leaves the cost unchanged.")
             controls = dict(layer=name, mode=mode, nets=list(row["nets"]), button=nets, factor=factor,
                             explicit=name in known, factor_explicit=any(r.get("layer") == name and "preference_factor" in r for r in saved_rows))
             self._rows.append(controls)
@@ -869,10 +871,10 @@ class LayerPolicyEditor(QWidget):
             nets.clicked.connect(lambda _, r=controls: self._choose_nets(r))
             self._refresh(controls)
         if self.design:
-            self.context.setText("Trilhas por camada: preferências alteram o custo; exclusividade e proibições são obrigatórias. "
-                                 "Pads e vias podem atravessar respeitando os afastamentos. Isso não cria um plano de cobre automaticamente.")
+            self.context.setText("Layer rules apply to traces. Preferences adjust the cost. Restrictions and exclusions are mandatory. "
+                                 "Pads and vias may cross the layer if clearances allow. Layer rules do not create copper planes.")
         else:
-            self.context.setText("Abra uma placa para configurar suas camadas e redes. Políticas já salvas permanecem visíveis.")
+            self.context.setText("Open a board to configure its layers and nets. Saved policies remain visible.")
 
     def _refresh(self, row):
         has_nets = row["mode"].currentData() in ("preferred", "exclusive", "forbidden")
@@ -883,7 +885,7 @@ class LayerPolicyEditor(QWidget):
             names = names[:41] + "…"
         if count > 2:
             names += f" (+{count - 2})"
-        row["button"].setText((names or "Nenhuma rede") + " · selecionar" if has_nets else "Todas as redes")
+        row["button"].setText((names or "No nets") + " · select" if has_nets else "All nets")
         row["button"].setToolTip("\n".join(row["nets"]))
         row["factor"].setEnabled(row["mode"].currentData() == "preferred")
 
@@ -935,9 +937,9 @@ class NativeRegionEditor(QWidget):
         self._rows, self._raw, self._invalid = [], [], False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        note = QLabel("Os planos são criados e verificados em uma cópia KiCad; a placa original é preservada. "
-                      "A opção acima permite contar suas conexões durante a execução. As preferências de trilhas não criam planos. "
-                      "Retângulos usam coordenadas X/Y do CAD, em mm; recortes da placa são preservados.")
+        note = QLabel("Planes are created and verified in a copy of the KiCad board. The original is preserved. "
+                      "Enable the option above to count plane connections during routing. Trace preferences do not create planes. "
+                      "Rectangles use CAD X/Y coordinates in mm. Board cutouts are preserved.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.error = QLabel()
@@ -947,16 +949,16 @@ class NativeRegionEditor(QWidget):
         layout.addWidget(self.error)
         self.table = QTableWidget(0, 6)
         self.table.setObjectName("native_regions")
-        self.table.setHorizontalHeaderLabels(["Camada", "Rede", "Área", "Limites no CAD (mm)", "Conexão", "Prioridade"])
+        self.table.setHorizontalHeaderLabels(["Layer", "Net", "Area", "CAD bounds (mm)", "Connection", "Priority"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setMinimumHeight(260)
         self.table.verticalHeader().hide()
         layout.addWidget(self.table)
         buttons = QHBoxLayout()
-        self.add = QPushButton("Adicionar plano")
-        self.remove = QPushButton("Remover plano selecionado")
-        self.reset_invalid = QPushButton("Descartar regiões inválidas")
+        self.add = QPushButton("Add plane")
+        self.remove = QPushButton("Remove selected plane")
+        self.reset_invalid = QPushButton("Discard invalid zones")
         self.add.clicked.connect(self._add)
         self.remove.clicked.connect(self._remove)
         self.reset_invalid.clicked.connect(lambda: self.load([]))
@@ -979,7 +981,7 @@ class NativeRegionEditor(QWidget):
         for key, title in options:
             combo.addItem(title, key)
         if combo.findData(selected) < 0:
-            combo.addItem(selected + " (não encontrado)", selected)
+            combo.addItem(selected + " (not found)", selected)
         combo.setCurrentIndex(combo.findData(selected))
         return combo
 
@@ -990,7 +992,7 @@ class NativeRegionEditor(QWidget):
             normalized = validate_regions(rows)
         except ValueError as error:
             self._invalid = True
-            self.error.setText(str(error) + " Corrija a configuração ou descarte as regiões inválidas.")
+            self.error.setText(str(error) + " Correct the settings or discard invalid zones.")
             normalized = []
         else:
             self._invalid = False
@@ -1013,21 +1015,21 @@ class NativeRegionEditor(QWidget):
         for index, row in enumerate(normalized):
             layer = self._combo([(name, name) for name in layers], row["layer"])
             net = self._combo([(name, name) for name in nets], row["net"])
-            area = self._combo([("board", "Placa inteira"), ("rectangle", "Retângulo")], row["area"])
-            connection = self._combo([("thermal", "Térmica"), ("solid", "Sólida")], row["connection"])
+            area = self._combo([("board", "Entire board"), ("rectangle", "Rectangle")], row["area"])
+            connection = self._combo([("thermal", "Thermal relief"), ("solid", "Solid")], row["connection"])
             priority = QSpinBox()
             priority.setRange(0, 2147483647)
             priority.setValue(row["priority"])
-            priority.setToolTip("Maior prioridade prevalece onde zonas de redes diferentes se sobrepõem.")
+            priority.setToolTip("When zones on different nets overlap, the zone with the higher priority wins.")
             bounds_widget = QWidget()
             grid = QGridLayout(bounds_widget)
             grid.setContentsMargins(2, 2, 2, 2)
             bounds = []
-            for pos, (title, value) in enumerate(zip(("X mín", "Y mín", "X máx", "Y máx"), row.get("bounds", self._default_bounds()))):
+            for pos, (title, value) in enumerate(zip(("X min", "Y min", "X max", "Y max"), row.get("bounds", self._default_bounds()))):
                 entry = QLineEdit(str(value))
                 entry.setMinimumWidth(65)
                 entry.setMaximumWidth(110)
-                entry.setToolTip(title + " (mm, coordenada do CAD)")
+                entry.setToolTip(title + " (mm, CAD coordinate)")
                 grid.addWidget(QLabel(title), pos // 2, (pos % 2) * 2)
                 grid.addWidget(entry, pos // 2, (pos % 2) * 2 + 1)
                 bounds.append(entry)
@@ -1105,7 +1107,7 @@ class LayerCostEditor(QWidget):
         while self.form.rowCount():
             self.form.removeRow(0)
         if not self.layers:
-            self.form.addRow(QLabel("Abra uma placa para ajustar o custo das camadas."))
+            self.form.addRow(QLabel("Open a board to adjust layer costs."))
             return
         for name in self.layers:
             spin = QDoubleSpinBox()
@@ -1113,7 +1115,7 @@ class LayerCostEditor(QWidget):
             spin.setDecimals(3)
             spin.setSingleStep(0.05)
             spin.setValue(costs.get(name, 1.0))
-            spin.setAccessibleName(f"Custo de comprimento: {name}")
+            spin.setAccessibleName(f"Length cost: {name}")
             label = QLabel(name)
             label.setTextFormat(Qt.PlainText)
             label.setBuddy(spin)
@@ -1122,7 +1124,7 @@ class LayerCostEditor(QWidget):
             self._shown[name] = spin.value()
         absent = [name for name in costs if name not in self.spins]
         if absent:
-            note = QLabel("Custos ignorados nesta placa: " + ", ".join(absent))
+            note = QLabel("Costs ignored on this board: " + ", ".join(absent))
             note.setTextFormat(Qt.PlainText)
             note.setWordWrap(True)
             self.form.addRow(note)
@@ -1168,16 +1170,16 @@ class SettingsDialog(QDialog):
         self.option_warnings = {}
         tabs = QTabWidget()
         _readable_tabs(tabs)
-        self.advanced = QCheckBox("Mostrar ajustes avançados")
+        self.advanced = QCheckBox("Show advanced settings")
         self.advanced.setObjectName("advanced")
-        primary = ("Metas e fases", "Regras", "DFM", "Fanout inteligente", "Roteamento",
-                   "Campo de repulsão", "Acabamento final")
+        primary = ("Goals and phases", "Rules", "DFM", "Smart fanout", "Routing",
+                   "Repulsion field", "Final cleanup")
         groups = {
-            "Fanout inteligente": ("fanout_to_planes", "fanout_reach", "easyeda_orfaos", "fanout_prioritario",
+            "Smart fanout": ("fanout_to_planes", "fanout_reach", "easyeda_orfaos", "fanout_prioritario",
                                    "saidas_alternativas", "fanout_plano_orfaos"),
-            "Roteamento": ("coordenacao37", "icm_marginal", "pendencias_dirigidas", "ordem_ligacoes", "desvio_extra_mm", "recuperacao_local", "reconexao_dinamica33", "ripup"),
-            "Campo de repulsão": ("fluxo_residual", "geometria_incremental", "campo_congestionamento", "balanceamento_camadas", "proteger_planos"),
-            "Acabamento final": ("acabamento", "humanizacao", "faixas37", "estilo_cantos", "teardrops"),
+            "Routing": ("coordenacao37", "icm_marginal", "pendencias_dirigidas", "ordem_ligacoes", "desvio_extra_mm", "recuperacao_local", "reconexao_dinamica33", "ripup"),
+            "Repulsion field": ("fluxo_residual", "geometria_incremental", "campo_congestionamento", "balanceamento_camadas", "proteger_planos"),
+            "Final cleanup": ("acabamento", "humanizacao", "faixas37", "estilo_cantos", "teardrops"),
             "Execution": ("routing_mode", "workers"),
         }
         grouped = {name: group for group, names in groups.items() for name in names}
@@ -1186,9 +1188,9 @@ class SettingsDialog(QDialog):
             if name == "respiro":
                 continue  # the previous during-search setting is load-only
             label, description = CONFIG_TEXT.get(name, (label, description))
-            group = grouped.get(name, "Busca avançada" if group == "Routing" else group)
+            group = grouped.get(name, "Advanced search" if group == "Routing" else group)
             if name.startswith(("humanizacao_", "acabamento_")) or name in ("remover_angulos_agudos", "respiro_folga_alvo_mm"):
-                group = "Acabamento avançado"
+                group = "Advanced finishing"
             if group not in forms:
                 page = QWidget()
                 forms[group] = QFormLayout(page)
@@ -1198,16 +1200,20 @@ class SettingsDialog(QDialog):
                 scroll.setWidget(page)
                 scroll.setWidgetResizable(True)
                 scroll.setFrameShape(QFrame.NoFrame)
-                tabs.addTab(scroll, {"Execution": "Metas e fases", "Layers": "Camadas e redes", "Native": "Planos de cobre" if features.NATIVE_INTEGRATIONS_ENABLED else "Planos (integração adiada)", "Speed": "Modo, CPU e memória", "Routing": "Roteamento", "Rules": "Regras",
-                                     "View": "Visualização", "Teardrops": "Reforços", "Negotiation": "Negociação e recuperação local"}.get(group, group))
+                tabs.addTab(scroll, {"Execution": "Goals and phases", "Layers": "Layers and nets", "Native": "Copper planes" if features.NATIVE_INTEGRATIONS_ENABLED else "Planes (unavailable)", "Speed": "CPU and memory", "Routing": "Routing", "Rules": "Rules",
+                                     "View": "View", "Teardrops": "Teardrops", "Negotiation": "Negotiation and local recovery"}.get(group, group))
             form = forms[group]
             if name == "modo_completude":
-                self.completion_block = QGroupBox("Modo completude")
+                self.completion_block = QGroupBox("Completion mode")
                 self.completion_block.setObjectName("completion41")
                 form.addRow(self.completion_block)
                 completion_form = QFormLayout(self.completion_block)
                 completion_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
                 completion_form.setVerticalSpacing(5)
+                self.completion_note = QLabel()
+                self.completion_note.setWordWrap(True)
+                self.completion_note.hide()
+                form.addRow(self.completion_note)
             if name in ("modo_completude", "estagnacao_minutos", "completude_minutos"):
                 form = completion_form
             value = getattr(Settings(), name)
@@ -1282,7 +1288,7 @@ class SettingsDialog(QDialog):
                     spin.setRange(0, limit18)
                 if name == "desvio_extra_mm":
                     spin.setMaximum(1000000.0)
-                    spin.setSpecialValueText("Sem limite automático")
+                    spin.setSpecialValueText("No automatic limit")
                     spin.setSingleStep(1.0)
                 if name == "workers":
                     spin.setRange(1, 6)
@@ -1317,11 +1323,11 @@ class SettingsDialog(QDialog):
                     spin.setMaximum(100)
                     spin.setSingleStep(1)
                     spin.setSuffix(" %")
-                    spin.setSpecialValueText("Meta desativada")
+                    spin.setSpecialValueText("Goal disabled")
                 elif name in ("search_time_limit", "optimization_time_limit"):
                     spin.setSingleStep(1)
                     spin.setSuffix(" min")
-                    spin.setSpecialValueText("Desativado")
+                    spin.setSpecialValueText("Disabled")
                 form.addRow(label, spin)
                 self.readers[name], self.writers[name] = spin.value, spin.setValue
                 self.controls[name] = spin
@@ -1354,12 +1360,12 @@ class SettingsDialog(QDialog):
         show_advanced(False)
         tabs.setCurrentIndex(0)
         for group, title, names in (
-            ("Fanout inteligente", "Aplicar fanout integrado", ("fanout_to_planes", "fanout_prioritario",
+            ("Smart fanout", "Apply integrated fanout", ("fanout_to_planes", "fanout_prioritario",
               "easyeda_orfaos", "saidas_alternativas", "fanout_plano_orfaos")),
-            ("Campo de repulsão", "Usar campo e balancear camadas", ("repulsao_peso", "repulsao_modelo03", "fluxo_residual", "geometria_incremental", "campo_congestionamento",
+            ("Repulsion field", "Use field and balance layers", ("repulsao_peso", "repulsao_modelo03", "fluxo_residual", "geometria_incremental", "campo_congestionamento",
               "balanceamento_camadas")),
-            ("Roteamento", "Usar busca adaptativa", ("recuperacao_local", "ripup", "busca_area_crescente")),
-            ("Acabamento final", "Ativar acabamento e humanização", ("acabamento", "humanizacao")),
+            ("Routing", "Use adaptive search", ("recuperacao_local", "ripup", "busca_area_crescente")),
+            ("Final cleanup", "Enable finishing and humanization", ("acabamento", "humanizacao")),
         ):
             button = QPushButton(title)
             button.setObjectName("apply_" + names[0])
@@ -1367,23 +1373,23 @@ class SettingsDialog(QDialog):
             forms[group].insertRow(0, button)
         self.radius_note = QLabel()
         self.radius_note.setWordWrap(True)
-        forms["Campo de repulsão"].addRow(self.radius_note)
+        forms["Repulsion field"].addRow(self.radius_note)
         self.controls["require_good_dfm"].toggled.connect(self._local_rules_choices)
         self.controls["relaxamento_congestionado"].toggled.connect(self._local_rules_choices)
         if detected and any(value is None for value, _ in detected.values()):
             for i in range(tabs.count()):
-                if tabs.tabText(i) == "Regras":
-                    tabs.setTabText(i, "Regras ⚠")
+                if tabs.tabText(i) == "Rules":
+                    tabs.setTabText(i, "Rules ⚠")
         self.dfm_preview = QLabel()
         self.dfm_preview.setTextFormat(Qt.PlainText)
         self.dfm_preview.setWordWrap(True)
         forms["DFM"].addRow(self.dfm_preview)
-        self.dfm_result = QLabel("Última execução: ainda não há resultado DFM.")
+        self.dfm_result = QLabel("Last run: no DFM results yet.")
         self.dfm_result.setTextFormat(Qt.PlainText)
         self.dfm_result.setWordWrap(True)
         forms["DFM"].addRow(self.dfm_result)
-        execution_note = QLabel("A primeira meta atingida encerra a busca. A otimização usa seu próprio tempo e não cria "
-                               "novas conexões ou vias. A validação final pode continuar após esses limites.")
+        execution_note = QLabel("Search ends as soon as one goal is met. Optimization has its own time budget and adds "
+                               "no connections or vias. Final validation may continue beyond these limits.")
         execution_note.setWordWrap(True)
         forms["Execution"].addRow(execution_note)
         if not features.NATIVE_INTEGRATIONS_ENABLED:
@@ -1393,7 +1399,8 @@ class SettingsDialog(QDialog):
                     widget.setEnabled(False)
                     widget.hide()
         dependencies = {row[0] for row in INTERACTIONS}
-        dependencies.update(("execution_mode", "search_time_limit", "estagnacao_minutos"))
+        dependencies.update(("execution_mode", "search_time_limit", "estagnacao_minutos",
+                             "ignore_keepouts", "native_plane_validation"))
         dependencies.update(("repulsao_modelo03", "fanout_reach", "repulsao_peso", "repulsao_alcance_mm", "proteger_planos", "desvio_extra_mm"))
         dependencies.update(name for name in self.option_warnings if isinstance(self.controls[name], QCheckBox))
         for source in sorted(dependencies):
@@ -1414,15 +1421,15 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         buttons.button(QDialogButtonBox.RestoreDefaults).clicked.connect(self.restore_defaults)
-        buttons.button(QDialogButtonBox.RestoreDefaults).setText("Restaurar padrões")
-        buttons.button(QDialogButtonBox.Save).setText("Salvar configuração do projeto" if embedded else "Salvar")
+        buttons.button(QDialogButtonBox.RestoreDefaults).setText("Restore defaults")
+        buttons.button(QDialogButtonBox.Save).setText("Save project settings" if embedded else "Save")
         if embedded:
             buttons.button(QDialogButtonBox.Cancel).hide()
-        validate = buttons.addButton("Validar configuração", QDialogButtonBox.ActionRole)
+        validate = buttons.addButton("Validate settings", QDialogButtonBox.ActionRole)
         validate.clicked.connect(self.validate_configuration)
         layout = QVBoxLayout(self)
-        intro = QLabel("Escolha o modo e ajuste os parâmetros. Os modos não alteram as regras elétricas. "
-                       "Salvar aplica os ajustes à próxima execução.")
+        intro = QLabel("Choose a mode and adjust its parameters. Modes preserve the electrical rules. "
+                       "Save to use these settings on the next run.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         layout.addWidget(self.advanced)
@@ -1431,7 +1438,7 @@ class SettingsDialog(QDialog):
         self.advanced.toggled.connect(self.advanced_rows.toggle)
         layout.addWidget(self.advanced_rows)
         layout.addWidget(tabs)
-        where = self.where = QLabel(f"Arquivo de configuração: {path}")
+        where = self.where = QLabel(f"Settings file: {path}")
         where.setWordWrap(True)
         layout.addWidget(where)
         self.feedback = QLabel()
@@ -1466,21 +1473,28 @@ class SettingsDialog(QDialog):
                     if not isinstance(control, QCheckBox) or control.isChecked():
                         messages[name].append(message)
         read = self.readers
+        phased = read["execution_mode"]() == "phased"
+        dsn = self.design is not None and not self.design.board.native_easyeda
+        blocked = read["ignore_keepouts"]() or read["native_plane_validation"]()
+        self.completion_block.setEnabled(phased and not blocked)
+        self.completion_note.setVisible(phased and (dsn or blocked))
+        self.completion_note.setText(
+            "Completion mode requires keepouts and internal validation to be enabled." if blocked else DSN_NOTE)
         if read["execution_mode"]() == "phased" and 0 < read["search_time_limit"]() <= read["estagnacao_minutos"]():
             messages["estagnacao_minutos"].append(
-                "A busca terminará antes de sobrar tempo para a recuperação. Reduza o tempo sem novas ligações ou amplie o tempo de busca.")
+                "The search will end before recovery can start. Shorten the stall interval or increase the search time.")
         self.controls["repulsao_paralelismo"].setEnabled(read["repulsao_modelo03"]() and read["repulsao_peso"]() > 0)
         self.controls["repulsao_base_pct"].setEnabled(not read["repulsao_modelo03"]())
         if read["repulsao_peso"]() > 0:
             if read["proteger_planos"]():
-                messages["repulsao_peso"].append("Proteger passagens dos planos também pesa na escolha do caminho.")
+                messages["repulsao_peso"].append("Protecting plane access also affects path selection.")
             if read["desvio_extra_mm"]() > 0:
-                messages["repulsao_peso"].append("O comprimento extra definido limita os desvios de congestionamento.")
+                messages["repulsao_peso"].append("The extra length limit restricts detours around congestion.")
         from weaveengine._core import repulsion_radius
         radius = repulsion_radius(read["fanout_reach"](), read["repulsao_alcance_mm"]())
         inner, outer = (f"{mm:g}".replace(".", ",") for mm in (radius, radius*2))
-        self.radius_note.setText(f"Isenção total até {inner} mm dos terminais da ligação. A repulsão cresce até "
-                                 f"{outer} mm. O raio de isenção acompanha o fanout até ¼ do alcance do campo.")
+        self.radius_note.setText(f"No repulsion within {inner} mm of the connection endpoints. Repulsion increases gradually up to "
+                                 f"{outer} mm. The exemption radius follows the fanout distance up to ¼ of the field range.")
         for name, notice in self.option_warnings.items():
             notice.setText("\n".join(messages[name]))
             notice.setVisible(bool(messages[name]) and not (name in getattr(self, "_legacy_limits38", {}) and read["execution_mode"]() == "phased"))
@@ -1489,7 +1503,6 @@ class SettingsDialog(QDialog):
         if self._loading:
             return
         phased = self.readers["execution_mode"]() == "phased"
-        self.completion_block.setEnabled(phased)
         for name in ("search_time_limit", "connection_target", "optimization_time_limit", "native_plane_validation"):
             if name in self.controls:
                 self.controls[name].setEnabled(phased and (name != "native_plane_validation" or features.NATIVE_INTEGRATIONS_ENABLED))
@@ -1508,16 +1521,16 @@ class SettingsDialog(QDialog):
         if not features.NATIVE_INTEGRATIONS_ENABLED:
             text = NATIVE_INTEGRATIONS_NOTE
         elif self.readers["execution_mode"]() != "phased":
-            text = "A verificação dos planos durante a execução está disponível no modo Busca e otimização separadas."
+            text = "Plane verification during routing is available in separate search and optimization mode."
         elif not self.readers["native_plane_validation"]():
-            text = "Desativada: planos não contam nas metas da busca. A exportação KiCad continua disponível."
+            text = "Disabled. Planes do not count toward search goals. KiCad export is still available."
         else:
             status = self.design.board.native_fill_status if self.design is not None else {}
             source = status.get("source_path")
             if source and status.get("source_sha256") and os.path.isfile(source):
-                text = "Origem KiCad vinculada. A verificação será usada quando houver planos existentes ou regiões configuradas."
+                text = "KiCad source linked. Verification runs when the board has existing planes or configured zones."
             else:
-                text = "Sem origem KiCad vinculada. Abra o DSN com a placa .kicad_pcb correspondente ao lado para validar planos durante a execução."
+                text = "No KiCad source linked. To verify planes during routing, open the DSN with its matching .kicad_pcb file in the same folder."
         self.native_status.setText(text)
 
     def validate_configuration(self):
@@ -1532,7 +1545,7 @@ class SettingsDialog(QDialog):
             except ValueError as error:
                 errors.append(str(error))
         self.feedback.setText("\n".join(errors) if errors else
-                              "Configuração válida. Variantes em paralelo: %d." % self.settings().effective_workers())
+                              "Valid settings. Parallel variants: %d." % self.settings().effective_workers())
         self.feedback.setStyleSheet("color: #d9534f" if errors else "color: #389858")
         return not errors
 
@@ -1552,7 +1565,7 @@ class SettingsDialog(QDialog):
         self.native_editor.set_design(design)
         self.show_dfm_report(None)
         self.path = path
-        self.where.setText(f"Arquivo de configuração: {path}")
+        self.where.setText(f"Settings file: {path}")
         self.feedback.clear()
         self.load(settings)
         for name, label in self.detected_labels.items():
@@ -1570,51 +1583,51 @@ class SettingsDialog(QDialog):
         count = len(self.design.board.layers) + len(self.design.board.unrouted) if self.design else 2
         try:
             low, high = limits(settings, count), limits(settings, count, recommended=True)
-            lines = [f"Máscara {COLORS[settings.solder_mask_color]} · {settings.copper_weight} · {count} " + ("camada" if count == 1 else "camadas"),
-                     "Bom = alvos conservadores do projeto. Razoável = limites publicados. Ruim = abaixo dos limites.",
-                     "Valores em mm — Bom / limite Razoável:",
-                     f"Trilhas: {high.trace_width:g} / {low.trace_width:g}; afastamento: {high.clearance:g} / {low.clearance:g}",
-                     f"Vias (diâmetro/furo): {high.via_diameter:g}/{high.via_drill:g} / {low.via_diameter:g}/{low.via_drill:g}",
-                     f"Espaço entre pads para manter ponte de máscara: {high.mask_pad_gap:g} / {low.mask_pad_gap:g}",
-                     "A máscara não altera as regras elétricas. A classificação local é parcial; confirmar os Gerbers no JLCDFM."]
+            lines = [f"Solder mask {COLORS[settings.solder_mask_color]} · {settings.copper_weight} · {count} " + ("layer" if count == 1 else "layers"),
+                     "Good = conservative design targets. Fair = published limits. Poor = below limits.",
+                     "Values in mm — Good / Fair threshold:",
+                     f"Traces {high.trace_width:g} / {low.trace_width:g} · Clearance {high.clearance:g} / {low.clearance:g}",
+                     f"Vias (diameter/drill) {high.via_diameter:g}/{high.via_drill:g} / {low.via_diameter:g}/{low.via_drill:g}",
+                     f"Pad gap needed for a solder mask dam {high.mask_pad_gap:g} / {low.mask_pad_gap:g}",
+                     "Solder mask settings do not affect electrical rules. The local check is partial. Verify Gerbers in JLCDFM."]
             if self.design:
                 preview = copy.deepcopy(self.design)
                 settings.apply_rules(preview)
                 differences = preview.fabrication.get("changes", [])
                 if differences:
-                    lines += ["Diferenças em relação ao DSN — escolha acima manter originais ou usar JLCPCB:"]
+                    lines += ["Differences from the DSN — choose the original rules or the JLCPCB profile above."]
                     lines += [describe_change(c) for c in differences]
                 elif settings.fabrication_profile == "original":
-                    lines += ["Regras originais selecionadas. O perfil JLCPCB não será aplicado."]
+                    lines += ["Original rules selected. The JLCPCB profile will not be applied."]
             self.dfm_preview.setText("\n".join(lines))
         except ValueError as error:
             self.dfm_preview.setText(str(error))
 
     def show_dfm_report(self, dfm):
         if not dfm:
-            self.dfm_result.setText("Última execução: ainda não há resultado DFM.")
+            self.dfm_result.setText("Last run: no DFM results yet.")
             return
         from weaveengine.fabrication import COLORS, GRADES
-        lines = [f"Última execução — DFM {dfm['label']} (parcial), máscara {COLORS[dfm['solder_mask_color']]}",
-                 f"Conexões: {dfm.get('routed', 0)}/{dfm.get('connections', 0)}. "
-                 + ("DFM informativo." if dfm.get("advisory") else
-                    "Itens verificados aceitos." if dfm['accepted_checked_items'] else "Fora da exigência selecionada.")]
+        lines = [f"Last run — DFM {dfm['label']} (partial), solder mask {COLORS[dfm['solder_mask_color']]}",
+                 f"Connections: {dfm.get('routed', 0)}/{dfm.get('connections', 0)}. "
+                 + ("DFM for reference only." if dfm.get("advisory") else
+                    "All checked items passed." if dfm['accepted_checked_items'] else "Does not meet the selected requirement.")]
         for item in dfm["items"]:
             if item["grade"] != "good":
                 grade = GRADES[item["grade"]]
                 origin = ""
                 if dfm.get("advisory"):
                     if item["grade"] == "bad":
-                        grade = "Abaixo de Razoável"
-                    origin = {"original": " · arquivo original", "generated": " · cobre gerado"}.get(item.get("origin"), "")
+                        grade = "Below Fair"
+                    origin = {"original": " · original file", "generated": " · generated copper"}.get(item.get("origin"), "")
                 lines.append(f"{grade}{origin} — {item['item']}: {item['measured_mm']:.4f} mm "
-                             f"(mínimo {item['minimum_mm']:g}; alvo Bom {item['target_mm']:g}).")
+                             f"(minimum {item['minimum_mm']:g}, Good target {item['target_mm']:g}).")
         if dfm.get("advisory"):
             located = sum(map(len, dfm.get("generated_findings", {}).values()))
             if located:
-                lines.append(f"{located} ocorrências de cobre gerado localizadas no relatório.")
+                lines.append(f"{located} generated copper occurrences located in the report.")
         lines += dfm.get("problems", [])
-        lines += ["Pendente: " + line for line in dfm["pending"]]
+        lines += ["Pending: " + line for line in dfm["pending"]]
         self.dfm_result.setText("\n".join(lines))
 
     @staticmethod
@@ -1647,8 +1660,8 @@ class SettingsDialog(QDialog):
     def _automatic_row(self, form, name: str, label: str, description: str, whole: bool) -> None:
         """A switch for "let the program decide" and the number used otherwise (stored as 0 = automatic)."""
         text, manual = AUTOMATIC[name]
-        text = {"time_limit": "Sem limite", "edge_clearance": "Usar regra importada, quando disponível"}.get(
-                    name, "Usar valor importado" if name in RULES else text)
+        text = {"time_limit": "Unlimited", "edge_clearance": "Use imported rule when available"}.get(
+                    name, "Use imported value" if name in RULES else text)
         auto = QCheckBox(text)
         spin = self._spin(whole, minimum=1 if whole else 0.001)
         spin.setMaximumWidth(160)
@@ -1711,7 +1724,7 @@ class SettingsDialog(QDialog):
 class MainWindow(ManualHost, QMainWindow):
     def __init__(self, settings_path: str | None = None):
         super().__init__()
-        self.setWindowTitle(f"Astra · Modelo 41 · Roteamento assistido — WeaveEngine {__version__}")
+        self.setWindowTitle(f"Astra · Model 41 · Assisted routing — WeaveEngine {__version__}")
         self._pending_editor = False
         self._editing = False
         self.resize(1400, 900)
@@ -1746,26 +1759,26 @@ class MainWindow(ManualHost, QMainWindow):
         self.view = BoardView()
         self.main_tabs = QTabWidget()
         _readable_tabs(self.main_tabs)
-        self.main_tabs.addTab(self.view, "Placa e progresso")
+        self.main_tabs.addTab(self.view, "Board and progress")
         self.setCentralWidget(self.main_tabs)
         self._build_actions()
         self._build_panel()
         self.configuration = SettingsDialog(self.settings, self.settings_path, self, embedded=True)
         self.configuration.saved.connect(self.save_project_configuration)
-        self.main_tabs.addTab(self.configuration, "Configuração do roteamento")
+        self.main_tabs.addTab(self.configuration, "Routing settings")
         from weaveengine.live_tab30 import LiveTab
         self.live_tab = LiveTab(self)
         from weaveengine.opencode_view308 import OpenCodePanel
         self.openc_panel = OpenCodePanel(self)
         self.live_tab.layout().insertWidget(1, self.openc_panel)
-        self.live_index = self.main_tabs.addTab(self.live_tab, "IA ao vivo")
+        self.live_index = self.main_tabs.addTab(self.live_tab, "Live AI")
         self.live_tab.sessionCount.connect(self._live_count)
         from weaveengine.assist_view36 import AssistancePanel
         self.assistance36 = AssistancePanel(self)
-        self.main_tabs.addTab(self.assistance36, "Assistência")
+        self.main_tabs.addTab(self.assistance36, "Assistance")
         from weaveengine.donations import DonationTab
         self.donation_tab = DonationTab()
-        self.main_tabs.addTab(self.donation_tab, "Doações")
+        self.main_tabs.addTab(self.donation_tab, "Donations")
         self.main_tabs.currentChanged.connect(self._live_mode)
         self._apply_gpu()
 
@@ -1781,7 +1794,7 @@ class MainWindow(ManualHost, QMainWindow):
 
     # -- construction -----------------------------------------------------------
     def _live_count(self, count):
-        self.main_tabs.setTabText(self.live_index, f"IA ao vivo  •  {count}" if count else "IA ao vivo")
+        self.main_tabs.setTabText(self.live_index, f"Live AI  •  {count}" if count else "Live AI")
 
     def _live_mode(self, index):
         local = self.main_tabs.widget(index) in (self.view, self.configuration)
@@ -1822,29 +1835,29 @@ class MainWindow(ManualHost, QMainWindow):
             bar.addAction(act)
             return act
 
-        self.act_open = action("Abrir placa…", self.open_dialog, "Ctrl+O", tip="Selecione a placa que será roteada. Confira as camadas e as regras após abrir.")
-        self.act_route = action("Rotear", self.route, "Ctrl+R", False, tip="Inicie o roteamento ou retome a busca salva quando disponível.")
-        self.act_recovery40 = action("Recuperação intensiva", self.recover40, "Ctrl+Alt+R", False,
-                                     tip="Resolva uma pendência de cada vez sobre o resultado validado.")
-        self.act_manual = action("Controle manual", self.control_manual, "Ctrl+M", False,
-                                 tip="Edite o cobre de uma placa EasyEDA ou pause a busca no último checkpoint.")
-        self.act_organize = action("Otimizar roteamento existente", self.optimize_existing, "Ctrl+Alt+O", False,
-                                   tip="Reorganize o cobre validado sem executar a busca. Para centralizar nos corredores, use 45°, Simplificar curvas, Barramentos e repulsão acima de zero.")
-        self.act_restart = action("Iniciar do zero", self.restart, "Ctrl+Shift+R", False, tip="Descartar a retomada e executar novamente a partir do DSN original")
-        self.act_stop = action("Parar", self.stop, "Ctrl+.", False, tip="Parar e preservar o último checkpoint validado para retomar depois")
+        self.act_open = action("Open board…", self.open_dialog, "Ctrl+O", tip="Select a board to route. Check the layers and rules after opening.")
+        self.act_route = action("Route", self.route, "Ctrl+R", False, tip="Start routing or resume a saved search when available.")
+        self.act_recovery40 = action("Intensive recovery", self.recover40, "Ctrl+Alt+R", False,
+                                     tip="Resolve one open connection at a time using the validated result.")
+        self.act_manual = action("Manual control", self.control_manual, "Ctrl+M", False,
+                                 tip="Edit copper on an EasyEDA board or pause the search at the last checkpoint.")
+        self.act_organize = action("Optimize existing routing", self.optimize_existing, "Ctrl+Alt+O", False,
+                                   tip="Reorganize validated copper without running a search. To center traces in corridors, enable 45°, curve simplification and buses, and set repulsion above zero.")
+        self.act_restart = action("Start over", self.restart, "Ctrl+Shift+R", False, tip="Discard the saved search and start again from the original board")
+        self.act_stop = action("Stop", self.stop, "Ctrl+.", False, tip="Stop and keep the last validated checkpoint so you can resume later")
         bar.addSeparator()
-        self.act_ses = action("Export SES…", self.export_ses_dialog, "Ctrl+E", False, tip="Salve as trilhas em uma sessão Specctra para importar no programa de desenho da placa.")
-        self.act_native = action("Exportar KiCad…", self.export_native_dialog, None, False,
-                                 tip="Criar uma nova cópia KiCad, preencher os planos e executar DRC. Requer o .kicad_pcb de mesmo nome junto ao DSN.")
+        self.act_ses = action("Export SES…", self.export_ses_dialog, "Ctrl+E", False, tip="Save traces as a Specctra session to import into your PCB editor.")
+        self.act_native = action("Export KiCad…", self.export_native_dialog, None, False,
+                                 tip="Create a KiCad copy, fill planes and run DRC. Requires a matching .kicad_pcb file with the same base name next to the DSN.")
         self.act_native.setVisible(features.NATIVE_INTEGRATIONS_ENABLED)
-        self.act_svg = action("Export SVG…", self.export_svg_dialog, None, False, tip="Salve uma imagem vetorial do resultado para inspeção visual.")
+        self.act_svg = action("Export SVG…", self.export_svg_dialog, None, False, tip="Save a vector image of the result for visual inspection.")
         self.act_mcp = action("OpenCode…", lambda: self.openc_panel.manage(), "Ctrl+Alt+M",
-                              tip="Conectar uma cópia validada ao OpenCode aberto, atualizar ou desconectar.")
+                              tip="Connect a validated copy to a running OpenCode instance, refresh it or disconnect.")
         bar.addSeparator()
-        self.act_settings = action("Settings…", self.edit_settings, "Ctrl+,", tip="Ajuste as opções da próxima execução e confira os avisos de interação.")
-        self.act_fit = action("Zoom to Fit", self.view.fit, "Ctrl+0", tip="Enquadre a placa inteira. Use a roda para ampliar e arraste para deslocar.")
+        self.act_settings = action("Settings…", self.edit_settings, "Ctrl+,", tip="Adjust settings for the next run and check for conflicting options.")
+        self.act_fit = action("Zoom to Fit", self.view.fit, "Ctrl+0", tip="Fit the whole board in view. Use the mouse wheel to zoom and drag to pan.")
         bar.addSeparator()
-        self.act_about = action("About", self.about, tip="Consulte a versão, a licença e os créditos do roteador.")
+        self.act_about = action("About", self.about, tip="View the router version, license and credits.")
 
     def _build_panel(self) -> None:
         panel = QWidget()
@@ -1854,7 +1867,7 @@ class MainWindow(ManualHost, QMainWindow):
         self.banner.hide()
         col.addWidget(self.banner)
 
-        self.board_label = QLabel("No board loaded. Open a Specctra DSN file to begin.")
+        self.board_label = QLabel("No board loaded. Open a Specctra DSN or EasyEDA Pro project to begin.")
         self.board_label.setWordWrap(True)
         col.addWidget(self.board_label)
 
@@ -1870,10 +1883,10 @@ class MainWindow(ManualHost, QMainWindow):
         grid = QGridLayout()
         self.stats: dict[str, QLabel] = {}
         for row, (key, text) in enumerate([("routed", "Connections routed"), ("open", "Still open"), ("vias", "Vias"),
-                                           ("rounds", "Rip-up rounds"), ("overflow", "Over-full gates"),
-                                           ("length", "Trace length"), ("layers", "Wires per layer"),
-                                           ("changed", "Just placed / rerouted"),
-                                           ("showing", "Showing"), ("race", "Variants (open)")]):
+                                           ("rounds", "Rip-up rounds"), ("overflow", "Overloaded gates"),
+                                           ("length", "Trace length"), ("layers", "Traces per layer"),
+                                           ("changed", "Just placed or rerouted"),
+                                           ("showing", "Showing"), ("race", "Open per variant")]):
             grid.addWidget(QLabel(text), row, 0)
             self.stats[key] = QLabel("–")
             self.stats[key].setWordWrap(True)
@@ -1885,11 +1898,11 @@ class MainWindow(ManualHost, QMainWindow):
 
         show = QHBoxLayout()
         self.outline_box = QCheckBox("Outlines")
-        self.outline_box.setToolTip("Mostre os contornos dos componentes sem alterar as rotas.")
+        self.outline_box.setToolTip("Show component outlines without changing the routes.")
         self.outline_box.setChecked(self.settings.show_outlines)
         self.outline_box.toggled.connect(self._toggle_outlines)
         self.name_box = QCheckBox("Names")
-        self.name_box.setToolTip("Mostre os identificadores dos componentes para localizá-los na placa.")
+        self.name_box.setToolTip("Show reference designators to locate components on the board.")
         self.name_box.setChecked(self.settings.show_names)
         self.name_box.toggled.connect(self._toggle_names)
         show.addWidget(self.outline_box)
@@ -1897,7 +1910,7 @@ class MainWindow(ManualHost, QMainWindow):
         col.addLayout(show)
         self.view.show_outlines, self.view.show_names = self.settings.show_outlines, self.settings.show_names
 
-        self.selection_label = QLabel("Click a trace, a pad or a part to see what it is.\nScroll to zoom, right-drag to pan.")
+        self.selection_label = QLabel("Click a trace, pad or component to inspect it.\nScroll to zoom. Right-drag to pan.")
         self.selection_label.setWordWrap(True)
         self.selection_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.selection_label.setStyleSheet("background: #20242a; color: #e6e6e6; padding: 6px; border-radius: 4px;")
@@ -1942,7 +1955,7 @@ class MainWindow(ManualHost, QMainWindow):
                 settings.save(self.settings_path)
             except OSError:
                 pass
-            self.say("Drawing with the graphics card was switched off: the program did not survive the last attempt.")
+            self.say("GPU rendering disabled after a previous crash.")
         mark(False)
         if not settings.gpu_drawing:
             self.view.draw_on_gpu(False)
@@ -1951,7 +1964,7 @@ class MainWindow(ManualHost, QMainWindow):
         why = self.view.draw_on_gpu(True)
         if why:
             mark(False)
-            self.say(f"Drawing with the graphics card is not available here ({why}); using the ordinary drawing.")
+            self.say(f"GPU rendering unavailable ({why}). Using software rendering.")
         else:
             QTimer.singleShot(3000, lambda: mark(False))
 
@@ -1975,7 +1988,7 @@ class MainWindow(ManualHost, QMainWindow):
 
     def show_selection(self, info) -> None:
         if not info:
-            self.selection_label.setText("Nothing there. Click a trace, a pad or a part.")
+            self.selection_label.setText("Click a trace, pad or component to inspect it.")
             return
         order = {"trace": ["net", "layer", "length", "width", "from", "to", "net total"],
                  "pad": ["name", "net", "part", "layers", "size"], "via": ["name", "net", "layers", "size"],
@@ -2001,9 +2014,9 @@ class MainWindow(ManualHost, QMainWindow):
 
     # -- board ------------------------------------------------------------------
     def open_dialog(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Abrir placa ou projeto", os.path.dirname(self.dsn_path or ""), "Placas e projetos (*.dsn *.eprj2 *.epro2);;Specctra DSN (*.dsn);;EasyEDA Pro (*.eprj2 *.epro2)")
+        path, _ = QFileDialog.getOpenFileName(self, "Open board or project", os.path.dirname(self.dsn_path or ""), "Boards and projects (*.dsn *.eprj2 *.epro2);;Specctra DSN (*.dsn);;EasyEDA Pro (*.eprj2 *.epro2)")
         if path:
-            self.statusBar().showMessage("Carregando placa…")
+            self.statusBar().showMessage("Loading board…")
             self.statusBar().repaint()
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
@@ -2036,10 +2049,10 @@ class MainWindow(ManualHost, QMainWindow):
                         self.project_viewer = None
                 viewer.routing_requested.connect(load_for_routing)
             except (sqlite3.Error, InvalidTag, OSError, EOFError, KeyError, TypeError, ValueError, IndexError) as error:
-                message = f"Falha ao ler projeto EasyEDA: {error or type(error).__name__}"
+                message = f"Could not read EasyEDA project: {error or type(error).__name__}"
                 self.say(message)
                 if self.interactive:
-                    QMessageBox.warning(self, "Inspeção EasyEDA", message)
+                    QMessageBox.warning(self, "EasyEDA inspection", message)
                 return False
             if getattr(self, "project_viewer", None) is not None:
                 self.project_viewer.deleteLater()
@@ -2047,6 +2060,12 @@ class MainWindow(ManualHost, QMainWindow):
             viewer.show()
             return True
         try:
+            # A standalone recovery can start long after this window was
+            # opened. Pin the source files before constructing the design.
+            dsn_identity = None
+            if is_dsn(path):
+                from weaveengine.resume import stamp_resume
+                dsn_identity = stamp_resume({}, None, path, self.settings)
             if getattr(path, "uid", None):
                 config = project_path(path)
                 opening = Settings.load(config if os.path.exists(config) else self.global_settings_path)
@@ -2060,9 +2079,10 @@ class MainWindow(ManualHost, QMainWindow):
             return False
         self.stop()
         self._ses_checkpoint = None
+        self._dsn_identity = dsn_identity
         self.dsn_path, self.design, self.result, self.routed_design = path, design, None, None
         self._showing_saved = False
-        self.act_ses.setText("Salvar resultado EasyEDA…" if getattr(path,"uid",None) else "Export SES…")
+        self.act_ses.setText("Save EasyEDA result…" if getattr(path,"uid",None) else "Export SES…")
         self.settings_path = project_path(path)
         self.settings = Settings.load(self.settings_path if os.path.exists(self.settings_path) else self.global_settings_path)
         if warning := getattr(self.settings, "load_warning", None):
@@ -2079,19 +2099,19 @@ class MainWindow(ManualHost, QMainWindow):
                 changes = []  # configuration validation explains incompatible parameters
             if changes:
                 dialog = QMessageBox(self)
-                dialog.setWindowTitle("Regras do arquivo e perfil JLCPCB")
-                dialog.setText("O perfil JLCPCB recomendado difere das regras gerais importadas.")
+                dialog.setWindowTitle("File rules and JLCPCB profile")
+                dialog.setText("The recommended JLCPCB profile differs from the imported general rules.")
                 dialog.setInformativeText("\n".join(describe_change(c) for c in changes)
-                                          + "\nAs regras específicas das redes serão preservadas. Ajuste cor, cobre e limites na aba DFM.")
-                use_profile = dialog.addButton("Usar JLCPCB", QMessageBox.AcceptRole)
-                dialog.addButton("Manter originais", QMessageBox.RejectRole)
+                                          + "\nNet-specific rules will be preserved. Adjust mask color, copper and limits on the DFM tab.")
+                use_profile = dialog.addButton("Use JLCPCB", QMessageBox.AcceptRole)
+                dialog.addButton("Keep original rules", QMessageBox.RejectRole)
                 dialog.setDefaultButton(use_profile)
                 dialog.exec()
                 self.settings.fabrication_profile = "jlcpcb" if dialog.clickedButton() == use_profile else "original"
                 try:
                     self.settings.save(self.settings_path)
                 except OSError as error:
-                    self.say(f"Não foi possível guardar a escolha de regras: {error}")
+                    self.say(f"Could not save the rule selection: {error}")
         self.configuration.set_context(self.settings, self.settings_path, *self._detected(), design=design)
         self.outline_box.setChecked(self.settings.show_outlines)
         self.name_box.setChecked(self.settings.show_names)
@@ -2100,18 +2120,20 @@ class MainWindow(ManualHost, QMainWindow):
         nets = board.nets()
         connections = sum(len(p) - 1 for p in nets.values())
         self.board_label.setText(f"<b>{os.path.basename(path)}</b><br>{len(board.layers)} layers, {len(board.pads)} pads, "
-                                 f"{len(nets)} redes de trilha, {connections} ligações entre seus pads")
+                                 f"{len(nets)} trace nets, {connections} connections between their pads")
         self.say(f"Opened {path}")
         if getattr(path, "uid", None):
             self.board_label.setText(self.board_label.text() + " · " + design.name)
             self.say(design.dropped_wiring)
+        elif is_dsn(path):
+            self.say(DSN_NOTE)
         if self.settings.fabrication_profile == "jlcpcb":
-            self.say("Perfil JLCPCB selecionado. Compare as diferenças em Configuração do roteamento > DFM; "
-                     "a opção Manter regras originais preserva as regras do arquivo.")
+            self.say("JLCPCB profile selected. Review the differences under Routing settings > DFM. "
+                     "Choose Keep original rules to preserve the file rules.")
         for text in undetected(detected_rules(design, path), self.settings):
             self.say(f"  ⚠ {text}. Set it in Settings, Rules")
         if board.plane_nets:
-            self.say(f"  {len(board.plane_nets)} nets have a copper plane and will not be routed: "
+            self.say(f"  Plane nets excluded from trace routing ({len(board.plane_nets)}): "
                      + ", ".join(sorted(design.net_names[n] for n in board.plane_nets)))
         while self.layer_box.count():
             old = self.layer_box.takeAt(0).widget()
@@ -2125,7 +2147,7 @@ class MainWindow(ManualHost, QMainWindow):
             self.layer_box.addWidget(box)
         self.heat_select = QComboBox()
         self.heat_select.addItems(board.layers)
-        self.heat_select.setToolTip("Camada do campo de repulsão")
+        self.heat_select.setToolTip("Repulsion field layer")
         self.heat_select.currentIndexChanged.connect(self.view.show_heat)
         self.heat_select.hide()
         self.layer_box.addWidget(self.heat_select)
@@ -2153,27 +2175,28 @@ class MainWindow(ManualHost, QMainWindow):
         from weaveengine.resume import compatible_settings
         try:
             stored = None
-            if include_manual and getattr(self.dsn_path, "uid", None):
+            if include_manual and (getattr(self.dsn_path, "uid", None) or is_dsn(self.dsn_path)):
                 from weaveengine.manual_session30 import load_manual
                 try:
                     stored = load_manual(self.dsn_path)
                 except Exception as exc:
-                    self.say(f"Edição manual indisponível — {exc}")
+                    label = "DSN recovery" if is_dsn(self.dsn_path) else "Manual editing"
+                    self.say(f"{label} unavailable — {exc}")
             if stored is None:
                 stored = saved_checkpoint.load(self.dsn_path)
         except Exception as error:
-            self.say(f"Não foi possível retomar o checkpoint desta placa: {error}")
+            self.say(f"Could not resume this board’s checkpoint: {error}")
             return False
         if stored is None:
             return False
         design, result, settings, want = stored
         if compatible_settings(self.settings) != compatible_settings(settings):
             if not self.interactive or QMessageBox.question(
-                    self, "Retomar roteamento salvo",
-                    f"Há um checkpoint com {result.stats['routed']} ligações validadas. "
-                    "Deseja usar as regras daquela execução para retomá-lo?",
+                    self, "Resume saved routing",
+                    f"A checkpoint contains {result.stats['routed']} validated connections. "
+                    "Resume using the rules from that run?",
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-                self.say("O checkpoint com as regras da execução anterior continua salvo no disco.")
+                self.say("The checkpoint with the previous rules is still on disk.")
                 return False
             from dataclasses import replace
             self.settings = replace(self.settings, **compatible_settings(settings))
@@ -2183,11 +2206,15 @@ class MainWindow(ManualHost, QMainWindow):
         self.routed_design, self.result, self.routed_settings, self.want = stored
         self.view.use_rules(design.board.rules)
         if result.stats.get("manual30"):
-            self.say(f"Edição manual reaberta · {result.stats['routed']}/{result.stats['connections']} ligações. "
-                     "Use Controle manual ou prossiga com o cobre fixo em uma cópia.")
+            if is_dsn(self.dsn_path):
+                self.say(f"DSN recovery reopened · {result.stats['routed']}/{result.stats['connections']} connections. "
+                         "Export the SES or use Intensive recovery if there are still open connections.")
+                return True
+            self.say(f"Manual edits reopened · {result.stats['routed']}/{result.stats['connections']} connections. "
+                     "Use Manual control or continue on a copy with the copper locked.")
             return True
-        self.say(f"Checkpoint recuperado do disco: {result.stats['routed']}/{result.stats['connections']} "
-                 "ligações validadas. Clique em Retomar para continuar.")
+        self.say(f"Checkpoint restored from disk: {result.stats['routed']}/{result.stats['connections']} "
+                 "validated connections. Click Resume to continue.")
         return True
 
     def restart(self) -> None:
@@ -2195,9 +2222,12 @@ class MainWindow(ManualHost, QMainWindow):
         if self.native_job is not None or (self.job is not None and self.job.running()):
             return
         if getattr(self.result, "stats", {}).get("manual30") and self.interactive:
-            if QMessageBox.question(self, "Iniciar do zero",
-                    "A nova busca partirá da placa de origem, sem as edições manuais. "
-                    "Escolha Continuar automático para preservar essas trilhas na busca. Iniciar do zero?",
+            warning = ("The new search will start from the original DSN without the recovered connections. "
+                       "Export the SES to keep this result. Start over?"
+                       if is_dsn(self.dsn_path) else
+                       "The new search will start from the original board without manual edits. "
+                       "Choose Continue automatic routing to preserve these traces in the search. Start over?")
+            if QMessageBox.question(self, "Start over", warning,
                     QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
                 return
         before, checkpoint, job = self.result, self._ses_checkpoint, self.job
@@ -2223,19 +2253,19 @@ class MainWindow(ManualHost, QMainWindow):
             if not self.save_project_configuration(self.configuration.settings()):
                 return
         if getattr(self.result, "stats", {}).get("manual30"):
-            if not geometry_only:
+            if not geometry_only and not is_dsn(self.dsn_path):
                 self._route_after_manual()
             return
         if geometry_only:
             if not self.result or self.result.kept is None:
-                self.say("Reabra o checkpoint compatível para otimizar.")
+                self.say("Reopen a compatible checkpoint to optimize it.")
                 return
             if self.settings.native_plane_validation:
-                self.say("O modo de otimização independente exige validação interna dos planos.")
+                self.say("Standalone optimization requires internal plane validation.")
                 return
             if not (self.settings.execution_mode == "phased" and self.settings.acabamento
                     and self.settings.humanizacao and self.settings.optimization_time_limit > 0):
-                self.say("Ative o modo por fases, acabamento e humanização e informe o tempo de otimização.")
+                self.say("Enable phased mode, finishing and humanization, then set the optimization time.")
                 return
         status = self.accel_status
         if status is not None and not status.compiled and self.interactive:
@@ -2283,18 +2313,18 @@ class MainWindow(ManualHost, QMainWindow):
             self._showing_saved = False
         except Exception as error:
             self.job = None
-            self.phase_label.setText("Falha ao iniciar o roteamento")
-            self.say(f"Falha ao iniciar o processo de roteamento: {error}")
+            self.phase_label.setText("Could not start routing")
+            self.say(f"Could not start the routing process: {error}")
             self._idle()
             return
-        self.say("Organizando o cobre validado sem nova busca." if geometry_only else "Retomando o último checkpoint validado. A reconstrução das camadas e do diário pode levar alguns minutos."
-                 if improving else "Roteamento iniciado.")
+        self.say("Organizing validated copper without a new search." if geometry_only else "Resuming the last validated checkpoint. Rebuilding layers and the routing log may take a few minutes."
+                 if improving else "Routing started.")
         self.act_route.setEnabled(False)
         self.act_recovery40.setEnabled(False)
         self.act_mcp.setEnabled(False)
         self.act_manual.setEnabled(bool(getattr(self.dsn_path, "uid", None)) and self.settings.execution_mode == "phased")
-        self.act_manual.setText("Pausar e editar")
-        self.act_manual.setToolTip("Pare a busca com segurança e edite o último checkpoint validado.")
+        self.act_manual.setText("Pause and edit")
+        self.act_manual.setToolTip("Stop the search safely and edit the last validated checkpoint.")
         self.act_restart.setEnabled(False)
         self.act_organize.setEnabled(False)
         self.act_stop.setEnabled(True)
@@ -2306,13 +2336,18 @@ class MainWindow(ManualHost, QMainWindow):
         self.act_svg.setEnabled(False)
         self.progress.setRange(0, 1000)
         self.progress.setValue(0)
-        self.phase_label.setText("Reconstruindo a topologia do checkpoint…" if improving else "Iniciando o roteamento…")
+        self.phase_label.setText("Rebuilding checkpoint topology…" if improving else "Starting routing…")
 
     def recover40(self):
-        if self.native_job is not None or (self.job and self.job.running()) or not self._ses_checkpoint:
+        if self.native_job is not None or (self.job and self.job.running()) or not self.act_recovery40.isEnabled():
             return
         from weaveengine.intensive_view40 import configure
-        configure(self)
+        try:
+            configure(self)
+        except (OSError, ValueError) as exc:
+            self.say(f"Recovery unavailable. {exc}")
+            if self.interactive:
+                QMessageBox.warning(self, "Intensive recovery", str(exc))
 
     def _dismiss_completion(self):
         box = getattr(self, "_question41", None)
@@ -2332,13 +2367,13 @@ class MainWindow(ManualHost, QMainWindow):
                 return
             job, token = self.job, event["token"]
             box = self._question41 = QMessageBox(self)
-            box.setWindowTitle("Astra · Modo completude")
+            box.setWindowTitle("Astra · Completion mode")
             box.setIcon(QMessageBox.Question)
             box.setTextFormat(Qt.PlainText)
-            box.setText("Entrar no modo completude?")
-            box.setInformativeText(text)
-            yes = box.addButton("Iniciar recuperação", QMessageBox.AcceptRole)
-            no = box.addButton("Não nesta execução", QMessageBox.RejectRole)
+            box.setText("Enter completion mode?")
+            box.setInformativeText(text + ("\n\n" + DSN_NOTE if is_dsn(self.dsn_path) else ""))
+            yes = box.addButton("Start recovery", QMessageBox.AcceptRole)
+            no = box.addButton("Skip this run", QMessageBox.RejectRole)
             box.setDefaultButton(no)
             box.setEscapeButton(no)
             def answered(_):
@@ -2353,7 +2388,7 @@ class MainWindow(ManualHost, QMainWindow):
             box.setWindowModality(Qt.NonModal)
             box.show()
         elif action in ("switch", "started", "progress", "accepted"):
-            self._completion41 = text or "Recuperando uma ligação por vez"
+            self._completion41 = text or "Recovering one connection at a time"
             state = self.execution
             if state is not None:
                 state.update({k: event[k] for k in ("valid", "total") if k in event})
@@ -2369,7 +2404,7 @@ class MainWindow(ManualHost, QMainWindow):
         if self.native_job is not None:
             self.native_job["cancel"].set()
             self.act_stop.setEnabled(False)
-            self.phase_label.setText("Cancelando exportação KiCad…")
+            self.phase_label.setText("Canceling KiCad export…")
             return
         if self.job is not None and self.job.running():
             self._stopping = True
@@ -2378,15 +2413,15 @@ class MainWindow(ManualHost, QMainWindow):
             if self.settings.execution_mode == "phased":
                 self.job.request_stop()
                 self.act_stop.setEnabled(False)
-                self.say("Parando a execução e validando o último resultado preservado.")
-                self.phase_label.setText("Parando · preservando resultado")
+                self.say("Stopping the run and validating the last saved result.")
+                self.phase_label.setText("Stopping · saving result")
             else:
                 self.job.cancel()
                 self.job = None
-                self.say("Roteamento interrompido.")
+                self.say("Routing stopped.")
                 self._restore_saved()
                 if self._ses_checkpoint is None:
-                    self.say("Nenhum lote validado disponível para exportação.")
+                    self.say("No validated batch is available for export.")
                 self._idle()
 
     def _idle(self) -> None:
@@ -2394,9 +2429,9 @@ class MainWindow(ManualHost, QMainWindow):
         routed = self.result is not None
         self.progress.setRange(0, 1000)
         resumable = routed and self.result.kept is not None
-        self.act_route.setText("Retomar" if resumable else ("Rotear novamente" if routed else "Rotear"))
-        self.act_route.setToolTip(("Retomar o último checkpoint validado da busca; otimizações geométricas posteriores serão refeitas" if resumable else
-                                  "Executar as metas de busca e otimização configuradas") + "  (Ctrl+R)")
+        self.act_route.setText("Resume" if resumable else ("Route again" if routed else "Route"))
+        self.act_route.setToolTip(("Resume the last validated search checkpoint. Later geometry optimizations will run again" if resumable else
+                                  "Run the configured search and optimization goals") + "  (Ctrl+R)")
         self.act_route.setEnabled(self.dsn_path is not None)
         self.act_restart.setEnabled(routed)
         self.act_organize.setEnabled(resumable and getattr(getattr(self.result, "board", None), "native_easyeda", False))
@@ -2408,8 +2443,8 @@ class MainWindow(ManualHost, QMainWindow):
                 valid = self.result.stats["routed"]
                 total = self.result.stats["connections"]
                 self.progress.setValue(round(1000 * valid / total) if total else 1000)
-                self.stats["showing"].setText("Checkpoint validado")
-                self.phase_label.setText(f"Checkpoint salvo · {valid}/{total} ligações válidas")
+                self.stats["showing"].setText("Validated checkpoint")
+                self.phase_label.setText(f"Checkpoint saved · {valid}/{total} valid connections")
             self.act_svg.setEnabled(True)
         self.act_ses.setEnabled(self._ses_checkpoint is not None)
         self.act_stop.setEnabled(False)
@@ -2417,11 +2452,8 @@ class MainWindow(ManualHost, QMainWindow):
         self.act_settings.setEnabled(True)
         self.configuration.setEnabled(True)
         self._manual_idle()
-        stats = getattr(self.result, "stats", {})
-        self.act_recovery40.setEnabled(bool(self._ses_checkpoint and routed and
-            getattr(self.dsn_path,"uid",None) and stats.get("final_drc_ok") and
-            stats.get("final_accepted") and stats.get("routed",0)<stats.get("connections",0)
-            and not getattr(self.result,"native_proof",None)))
+        self.act_recovery40.setEnabled(bool(routed and self._ses_checkpoint and self._ses_checkpoint[1] is self.result
+                                           and can_recover(self.dsn_path, self._ses_checkpoint)))
         self._sync_live_local()
 
     def pump(self) -> None:
@@ -2449,7 +2481,7 @@ class MainWindow(ManualHost, QMainWindow):
             elif kind == "effective_config":
                 self.say(str(event))
             elif kind == "checkpoint_saved":
-                self.statusBar().showMessage(f"Checkpoint salvo no disco · {event['valid']} ligações validadas")
+                self.statusBar().showMessage(f"Checkpoint saved to disk · {event['valid']} validated connections")
             elif kind == "board":
                 self.routed_design = event["design"]
                 self.view.use_rules(self.routed_design.board.rules)
@@ -2477,12 +2509,12 @@ class MainWindow(ManualHost, QMainWindow):
                 used = event.get("used_fraction")
                 if used is not None:
                     self.statusBar().showMessage(
-                        f"RAM do sistema {used:.1%} · {len(event['workers'])} trabalhador(es) em busca")
+                        f"System RAM {used:.1%} · active search workers: {len(event['workers'])}")
             elif kind == "variant_memory":
-                messages = {"reduce": "Reduzindo variantes pela memória física",
-                            "trimmed": "Caches recalculáveis liberados",
-                            "spilled": "Área de busca transferida para o SSD",
-                            "safety": "Limite de memória atingido. Preservando o checkpoint validado"}
+                messages = {"reduce": "Reducing variant count to fit available physical memory",
+                            "trimmed": "Released rebuildable caches",
+                            "spilled": "Moved search workspace to SSD",
+                            "safety": "Memory limit reached. Keeping the validated checkpoint"}
                 text = messages.get(event.get("action"))
                 if text:
                     self.say(text)
@@ -2490,7 +2522,7 @@ class MainWindow(ManualHost, QMainWindow):
                 # These checks consume the current phase budget. Keep its
                 # deadline and validated counters visible instead of showing
                 # a separate export phase or replacing the routing ETA.
-                self.say("Verificação nativa: " + str(event.get("text") or event.get("stage", "em andamento")))
+                self.say("Native check: " + str(event.get("text") or event.get("stage", "in progress")))
             elif kind == "snapshot":
                 self.tracker.event(event)
                 self.snapshots_seen += 1
@@ -2563,54 +2595,54 @@ class MainWindow(ManualHost, QMainWindow):
             if event["stage"] != "search":
                 self._dismiss_completion()
                 self._completion41 = None
-            title = {"search": "Busca por conexões e vias", "optimize": "Otimização das conexões existentes",
-                     "validate": "Validação final", "complete": "Execução concluída"}[event["stage"]]
-            reason = {"connection_target": "meta de conexões atingida", "search_time": "tempo de busca atingido",
-                      "optimization_time": "tempo de otimização atingido", "optimization_disabled": "otimização desativada",
-                      "no_improvement": "sem novas melhorias", "exhausted": "alternativas de busca concluídas",
-                      "completion41": "modo completude encerrado",
-                      "cancelled": "parada solicitada; resultado preservado",
-                      "native_validation_failed": "verificação nativa interrompida; checkpoint anterior preservado",
-                      "resource_limit": "falha de alocação",
-                      "memory_safety": "limite físico ou comprometido de memória"}.get(event.get("reason"))
+            title = {"search": "Searching for connections and vias", "optimize": "Optimizing existing connections",
+                     "validate": "Final validation", "complete": "Run complete"}[event["stage"]]
+            reason = {"connection_target": "connection goal reached", "search_time": "search time limit reached",
+                      "optimization_time": "optimization time limit reached", "optimization_disabled": "optimization disabled",
+                      "no_improvement": "no further improvement", "exhausted": "search strategies exhausted",
+                      "completion41": "completion mode finished",
+                      "cancelled": "stop requested, result preserved",
+                      "native_validation_failed": "native check interrupted, previous checkpoint preserved",
+                      "resource_limit": "memory allocation failed",
+                      "memory_safety": "physical or committed memory limit"}.get(event.get("reason"))
             self.say(title + (f" — {reason}" if reason else ""))
         self._execution_status(time.time())
 
     def _resources_event(self, event):
         self.resources = dict(event)
         detail = ", ".join(event.get("reasons", ()))
-        self.statusBar().showMessage("Limite de recursos" + (f" · {detail}" if detail else ""))
+        self.statusBar().showMessage("Resource limit" + (f" · {detail}" if detail else ""))
 
     def _execution_status(self, now):
         state, phase = self.execution, self.execution["stage"]
-        label = {"search": "Busca", "optimize": "Otimização", "validate": "Validação final", "complete": "Concluído"}[phase]
+        label = {"search": "Search", "optimize": "Optimization", "validate": "Final validation", "complete": "Complete"}[phase]
         self.pass_label.setText(label)
-        detail = {"search": "Buscando novas conexões e vias", "optimize": "Preservando conexões; sem criar novas vias",
-                  "validate": "Verificando o resultado final", "complete": "Execução concluída"}[phase]
+        detail = {"search": "Searching for new connections and vias", "optimize": "Preserving connections without adding vias",
+                  "validate": "Checking the final result", "complete": "Run complete"}[phase]
         if phase == "search" and getattr(self, "_completion_ready_at", None) is not None:
-            self.pass_label.setText("Espera")
+            self.pass_label.setText("Waiting")
             countdown = clock(max(0, self._completion_ready_at - time.monotonic()))
-            detail = f"Estratégias esgotadas · faltam {countdown} para avaliar o modo completude"
+            detail = f"Strategies exhausted · {countdown} until completion mode check"
         elif phase == "search" and getattr(self, "_completion41", None):
-            self.pass_label.setText("Modo completude")
+            self.pass_label.setText("Completion mode")
             detail = self._completion41
         if "valid" in state and "total" in state:
-            detail += f" · conexões válidas: {state['valid']}/{state['total']}"
+            detail += f" · valid connections: {state['valid']}/{state['total']}"
         if state.get("reason") == "resource_limit":
-            detail += " · falha de alocação"
+            detail += " · memory allocation failed"
         elif state.get("reason") == "memory_safety":
-            detail += " · limite de memória atingido"
+            detail += " · memory limit reached"
         elif state.get("reason") == "native_validation_failed":
-            detail += " · verificação nativa interrompida"
+            detail += " · native check interrupted"
         self.phase_label.setText(detail)
-        text = f"Decorrido: {clock(now - self.started)}"
+        text = f"Elapsed: {clock(now - self.started)}"
         if phase == "validate":
-            text += " · validação fora dos limites de busca e otimização"
+            text += " · validation time is separate from search and optimization"
         elif phase in ("search", "optimize"):
             if state.get("until") is not None:
-                text += f" · limite restante da fase: {clock(state['until'] - time.monotonic())}"
+                text += f" · phase time remaining: {clock(state['until'] - time.monotonic())}"
             elif phase == "search":
-                text += " · aguardando meta de conexões ou conclusão da busca"
+                text += " · waiting for the connection goal or end of search"
         self.time_label.setText(text)
         # Search time limits and connection targets are stop conditions, not an
         # estimate of when validation will finish. Do not show the old ETA.
@@ -2631,7 +2663,7 @@ class MainWindow(ManualHost, QMainWindow):
         self.view.show_routing(snap["wires"], snap["open"], snap["vias"], rough=not snap["final"], changed=changed)
         self.stats["changed"].setText(str(len(changed)) if changed else "–")
         provisional = self.execution is not None and self.execution.get("stage") != "complete"
-        suffix = " (prévia)" if provisional else ""
+        suffix = " (preview)" if provisional else ""
         self.stats["routed"].setText(f"{snap['routed']} / {snap['total']}" + suffix)
         self.stats["open"].setText(str(snap["total"] - snap["routed"]) + suffix)
         self.stats["vias"].setText(str(len(snap["vias"])))
@@ -2642,8 +2674,8 @@ class MainWindow(ManualHost, QMainWindow):
         self.stats["showing"].setText("result of the pass" if snap["variant"] < 0 else
                                       f"variant {snap['variant'] + 1} (current best)" + ("" if snap["final"] else ", rough"))
         if provisional:
-            self.stats["showing"].setText((f"Variante {snap['variant'] + 1}" if snap["variant"] >= 0 else "Prévia do roteamento")
-                                           + " · ainda não validada")
+            self.stats["showing"].setText((f"Variant {snap['variant'] + 1}" if snap["variant"] >= 0 else "Routing preview")
+                                           + " · not yet validated")
         self.stats["race"].setText("  ".join(f"{v + 1}: {s['total'] - s['routed']}" for v, s in sorted(self.variants.items())) or "–")
 
     def _finished(self, event: dict) -> None:
@@ -2656,37 +2688,37 @@ class MainWindow(ManualHost, QMainWindow):
         if stats.get("final_accepted", True):
             self._ses_checkpoint = (self.routed_design, result, self.routed_settings, self.want)
         elif self._ses_checkpoint is None:
-            self.say("Nenhum lote validado disponível para exportação SES.")
+            self.say("No validated batch is available for SES export.")
         native_verified = self._native_partitions(result) is not None
         self.progress.setRange(0, 1000)
         self.progress.setValue(1000)
         if stats.get("dfm"):
             self.configuration.show_dfm_report(stats["dfm"])
-            self.say(f"DFM local (parcial): {stats['dfm']['label']}. "
-                     + ("DFM informativo." if stats['dfm'].get("advisory") else
-                        "Itens verificados aceitos." if stats['dfm']['accepted_checked_items'] else "Fora da exigência selecionada; revise a configuração ou a placa."))
+            self.say(f"Local DFM (partial): {stats['dfm']['label']}. "
+                     + ("DFM for reference only." if stats['dfm'].get("advisory") else
+                        "All checked items passed." if stats['dfm']['accepted_checked_items'] else "Does not meet the selected requirement. Review the settings or the board."))
         self.pass_label.setText("Finished")
         self.time_label.setText(f"took {clock(event['seconds'])}")
         if self.run_key:
             self.timings.record(self.run_key, time.time() - self.started)
-        how = {None: "Finished", True: "Bettered", False: "No better, the routing is as it was"}[stats.get("improved")]
+        how = {None: "Finished", True: "Improved", False: "No improvement. Previous routing retained"}[stats.get("improved")]
         self.say(f"{how}: {stats['routed']}/{stats['connections']} connections, {stats['vias']} vias, "
                  f"length ratio {stats['length_ratio']:.3f}, {event['seconds']:.1f} s")
         if stats.get("fanout"):
             self.say(f"{stats['fanout']} vias placed to join pads to their net's plane")
         if stats.get("plane_islands"):
             report = stats["plane_islands"]
-            self.say(f"Repour estimado: {report['plane_valid']}/{report['plane_total']} ligações de plano.")
+            self.say(f"Estimated repour: {report['plane_valid']}/{report['plane_total']} plane connections.")
             for net, plane in report["nets"].items():
                 if not plane["plane_net"]:
                     continue
                 orphans = plane["orphan_pads"]
-                self.say(f"  {net}: {plane['islands']} ilhas, {plane['dead_islands']} sem pad, "
-                         f"{plane['connected_pads']} pads no plano, {len(orphans)} órfãos.")
+                self.say(f"  {net}: {plane['islands']} islands, {plane['dead_islands']} without pads, "
+                         f"{plane['connected_pads']} pads on the plane, {len(orphans)} orphans.")
                 for pad in orphans[:12]:
                     self.say(f"    {pad['name']} ({pad['x']:.3f}, {pad['y']:.3f}) mm")
                 if len(orphans) > 12:
-                    self.say(f"    mais {len(orphans) - 12} pads no diagnóstico do resultado.")
+                    self.say(f"    {len(orphans) - 12} more pads in the result diagnostics.")
         elif stats.get("plane_left") and not native_verified:
             self.say(plane_left_note(stats["plane_left"], result.board))
         if stats.get("narrowed"):
@@ -2696,38 +2728,38 @@ class MainWindow(ManualHost, QMainWindow):
         self._idle()
         if stats.get("execution"):
             summary = stats["execution"]
-            title = "Parado" if summary.get("cancelled") else "Concluído"
+            title = "Stopped" if summary.get("cancelled") else "Complete"
             if not stats.get("final_accepted", True):
-                title = "Validação reprovada"
+                title = "Validation failed"
             if summary.get("search_stop_reason") == "resource_limit":
-                title = "Limite de recursos"
+                title = "Resource limit"
             native_failed = bool(stats.get("native_validation_failures")) or summary.get("search_stop_reason") == "native_validation_failed"
             if native_failed:
-                title = "Checkpoint preservado" if stats.get("final_accepted", True) else "Validação nativa interrompida"
+                title = "Checkpoint preserved" if stats.get("final_accepted", True) else "Native validation interrupted"
             self.pass_label.setText(title)
             if getattr(self.dsn_path, "uid", None):
-                self.phase_label.setText(f"{title} · {stats['routed']}/{stats['connections']} conexões · verificação interna")
-                self.say("O DRC interno não cobre separação entre componentes nem pareamento de comprimento. Confira essas regras no EasyEDA.")
+                self.phase_label.setText(f"{title} · {stats['routed']}/{stats['connections']} connections · internal check")
+                self.say("Internal DRC does not check component clearance or length matching. Verify these rules in EasyEDA.")
             else:
-                self.phase_label.setText(f"{title} · {stats['routed']}/{stats['connections']} conexões verificadas")
+                self.phase_label.setText(f"{title} · {stats['routed']}/{stats['connections']} connections verified")
             if native_failed:
-                self.phase_label.setText(self.phase_label.text() + " · busca/otimização interrompida pela verificação nativa")
-            self.time_label.setText(f"Tempo total: {clock(event['seconds'])}")
-            reason = {"connection_target": "meta de conexões atingida", "search_time": "tempo de busca atingido",
-                      "exhausted": "alternativas de busca concluídas", "cancelled": "parada solicitada",
-                      "completion41": "modo completude encerrado",
-                      "native_validation_failed": "verificação nativa interrompida; checkpoint anterior preservado",
-                      "resource_limit": "falha de alocação",
-                      "memory_safety": "limite físico ou comprometido de memória"}.get(summary.get("search_stop_reason"))
+                self.phase_label.setText(self.phase_label.text() + " · native check interrupted search or optimization")
+            self.time_label.setText(f"Total time: {clock(event['seconds'])}")
+            reason = {"connection_target": "connection goal reached", "search_time": "search time limit reached",
+                      "exhausted": "search strategies exhausted", "cancelled": "stop requested",
+                      "completion41": "completion mode finished",
+                      "native_validation_failed": "native check interrupted, previous checkpoint preserved",
+                      "resource_limit": "memory allocation failed",
+                      "memory_safety": "physical or committed memory limit"}.get(summary.get("search_stop_reason"))
             if reason:
-                self.say(f"Busca encerrada: {reason}.")
+                self.say(f"Search ended: {reason}.")
             if (self.act_recovery40.isEnabled() and not summary.get("cancelled")
                     and not self._route_close_pending and not self._pending_editor):
                 left = stats['connections'] - stats['routed']
-                self.say(f"Restam {left} ligações. Para investigar uma por vez, escolha Recuperação intensiva.")
-                self.phase_label.setText(self.phase_label.text()+f" · {left} pendentes · Recuperação intensiva disponível")
+                self.say(f"Open connections: {left}. Use Intensive recovery to investigate them one at a time.")
+                self.phase_label.setText(self.phase_label.text()+f" · {left} open · Intensive recovery available")
         if stats.get("improved") is False:
-            self.phase_label.setText(self.phase_label.text() + "; no better found, the routing is as it was")
+            self.phase_label.setText(self.phase_label.text() + " · no improvement, previous routing retained")
 
     @staticmethod
     def _native_partitions(result):
@@ -2774,8 +2806,8 @@ class MainWindow(ManualHost, QMainWindow):
         for i, wire in enumerate(result.polylines):
             if wire in result.wire_pads:
                 a, b = result.wire_pads[wire]
-                self.view.wire_info[i] = {"from": pad_name.get(a, f"Ponto de roteamento {a}"),
-                                          "to": pad_name.get(b, f"Ponto de roteamento {b}")}
+                self.view.wire_info[i] = {"from": pad_name.get(a, f"Routing point {a}"),
+                                          "to": pad_name.get(b, f"Routing point {b}")}
         self.view.widths = result.stats.get("narrowed", {})
         self.view.show_routing(wires, open_pairs, result.vias, teardrops, result.violations)
         self.stats["routed"].setText(f"{stats['routed']} / {stats['connections']}")
@@ -2811,7 +2843,7 @@ class MainWindow(ManualHost, QMainWindow):
             return
         if getattr(self.result, "native_proof", None) is None and self._native_source() is None:
             return
-        parent = QFileDialog.getExistingDirectory(self, "Escolher pasta para uma NOVA cópia KiCad", os.path.dirname(self.dsn_path))
+        parent = QFileDialog.getExistingDirectory(self, "Choose a folder for a NEW KiCad copy", os.path.dirname(self.dsn_path))
         if not parent:
             return
         name = os.path.splitext(os.path.basename(self.dsn_path))[0] + time.strftime("-weaveengine-%Y%m%d-%H%M%S")
@@ -2831,17 +2863,17 @@ class MainWindow(ManualHost, QMainWindow):
             return False
         try:
             if self.result is None or self.routed_design is None or self.routed_settings is None:
-                raise ValueError("Execute o roteamento antes de exportar uma cópia KiCad.")
+                raise ValueError("Run routing before exporting a KiCad copy.")
             proof = getattr(self.result, "native_proof", None)
             if proof is None and self.result.stats.get("native_validation_required"):
-                raise ValueError("A execução não produziu checkpoint nativo validado; revise os limites/configuração e roteie novamente.")
+                raise ValueError("This run did not produce a validated native checkpoint. Review limits and settings, then run routing again.")
             source = self._native_source()
             if proof is None and source is None:
-                raise ValueError("Coloque o arquivo .kicad_pcb de mesmo nome junto ao DSN.")
+                raise ValueError("Place the matching .kicad_pcb file next to the DSN with the same base name.")
             if proof is not None and not proof.admissible:
-                raise ValueError("O checkpoint nativo tem pendências físicas. Execute novamente antes de publicar.")
+                raise ValueError("The native checkpoint has unresolved physical issues. Run routing again before publishing.")
             if os.path.exists(destination):
-                raise ValueError("Escolha uma pasta nova; a pasta de destino já existe.")
+                raise ValueError("The destination folder already exists. Choose a new folder.")
             from weaveengine.native_regions import resolve_regions
             from weaveengine.layer_policy import apply_policies
             from weaveengine.io.native_kicad import export_native, NativeExportCancelled
@@ -2855,9 +2887,9 @@ class MainWindow(ManualHost, QMainWindow):
             result = copy.deepcopy(summary)
             want = copy.deepcopy(self.want)
         except (OSError, ValueError) as error:
-            self.say(f"Não foi possível exportar KiCad: {error}")
+            self.say(f"Could not export to KiCad: {error}")
             if self.interactive:
-                QMessageBox.critical(self, "Exportação KiCad", str(error))
+                QMessageBox.critical(self, "KiCad export", str(error))
             return False
         events, cancel = queue.Queue(), threading.Event()
 
@@ -2866,8 +2898,8 @@ class MainWindow(ManualHost, QMainWindow):
                 if proof is not None:
                     from weaveengine.native_proof import publish
                     if not proof.matches_result(result) or not proof.matches_settings(settings, regions=regions, want=want):
-                        raise ValueError("A prova nativa não corresponde ao resultado ou à configuração daquela execução. Execute novamente antes de exportar.")
-                    events.put(("progress", dict(stage="publish", text="Publicando o checkpoint KiCad já validado…")))
+                        raise ValueError("Native validation does not match the result or settings for that run. Run routing again before exporting.")
+                    events.put(("progress", dict(stage="publish", text="Publishing the validated KiCad checkpoint…")))
                     report = publish(proof, destination, cancel=cancel)
                 else:
                     report = export_native(design, result, source, destination, settings, want,
@@ -2888,10 +2920,10 @@ class MainWindow(ManualHost, QMainWindow):
         self.configuration.setEnabled(False)
         self.act_stop.setEnabled(True)
         self.progress.setRange(0, 0)
-        self.phase_label.setText("Publicando o checkpoint KiCad já validado…" if proof is not None else "Exportando e verificando cópia KiCad…")
-        self.say(f"Exportação KiCad iniciada em {destination}. Usando a configuração da execução que gerou o resultado; ajustes posteriores valem para a próxima execução.")
+        self.phase_label.setText("Publishing the validated KiCad checkpoint…" if proof is not None else "Exporting and checking a KiCad copy…")
+        self.say(f"KiCad export started in {destination} using the settings that produced this result. Later changes apply to the next run.")
         if proof is not None:
-            self.say("Serão copiados os arquivos do checkpoint validado, sem novo preenchimento dos planos.")
+            self.say("The validated checkpoint files will be copied without refilling the planes.")
         thread.start()
         return True
 
@@ -2903,7 +2935,7 @@ class MainWindow(ManualHost, QMainWindow):
             except queue.Empty:
                 return
             if kind == "progress":
-                text = str(payload.get("text", payload.get("stage", "Exportando KiCad…")))
+                text = str(payload.get("text", payload.get("stage", "Exporting to KiCad…")))
                 self.phase_label.setText(text)
                 continue
             self.native_job = None
@@ -2911,32 +2943,32 @@ class MainWindow(ManualHost, QMainWindow):
             if kind == "done":
                 self.native_report = payload
                 if payload.get("accepted") and payload.get("complete"):
-                    text = "Cópia KiCad validada: conexões concluídas."
+                    text = "KiCad copy validated. All connections are complete."
                 elif payload.get("accepted") or payload.get("admissible"):
-                    text = "Cópia KiCad validada; ainda há conexões abertas."
+                    text = "KiCad copy validated. Some connections remain open."
                 else:
-                    text = "Cópia KiCad exportada: revisão necessária."
+                    text = "KiCad copy exported. Review required."
                 validation = payload.get("validation", {})
                 def number(name):
                     value = validation.get(name, "?")
                     return len(value) if isinstance(value, (list, tuple)) else value
                 self.say(text)
                 if payload.get("exact_validated_bytes"):
-                    self.say("Arquivos idênticos ao checkpoint aprovado durante o roteamento; nenhum preenchimento adicional foi executado.")
-                self.say(f"DRC KiCad: {number('errors')} erros, {number('warnings')} avisos, "
-                         f"{number('unconnected')} conexões abertas.")
-                for key, title in (("board", "Placa"), ("drc_report", "DRC"), ("report", "Relatório")):
+                    self.say("Files match the checkpoint approved during routing. No additional plane fill was performed.")
+                self.say(f"KiCad DRC: {number('errors')} errors, {number('warnings')} warnings, "
+                         f"{number('unconnected')} open connections.")
+                for key, title in (("board", "Board"), ("drc_report", "DRC"), ("report", "Report")):
                     if payload.get(key):
                         self.say(f"{title}: {payload[key]}")
-                self.say("A validação local não substitui a revisão dos Gerbers e do processo de fabricação.")
+                self.say("Review the Gerbers and manufacturing process even if the local checks pass.")
             elif kind == "cancelled":
-                text = "Exportação KiCad cancelada."
+                text = "KiCad export canceled."
                 self.say(str(payload))
             else:
-                text = "Falha na exportação KiCad."
+                text = "KiCad export failed."
                 self.say(f"{text} {payload}")
                 if self.interactive and not self._native_close_pending:
-                    QMessageBox.critical(self, "Exportação KiCad", str(payload))
+                    QMessageBox.critical(self, "KiCad export", str(payload))
             self.phase_label.setText(text)
             if self._native_close_pending:
                 self._native_close_pending = False
@@ -2951,19 +2983,19 @@ class MainWindow(ManualHost, QMainWindow):
         stem = os.path.splitext(self.dsn_path)[0]
         if getattr(self.dsn_path, "uid", None):
             suggested = stem + (".parcial" if partial else ".roteada") + os.path.splitext(str(self.dsn_path))[1]
-            path,_ = QFileDialog.getSaveFileName(self,"Salvar cópia do projeto EasyEDA",suggested,"EasyEDA Pro (*.eprj2 *.epro2)")
+            path,_ = QFileDialog.getSaveFileName(self,"Save a copy of the EasyEDA project",suggested,"EasyEDA Pro (*.eprj2 *.epro2)")
             if path:
                 from weaveengine.io.easyeda_output import save_routing
                 try:
                     saved = save_routing(self.dsn_path, path, self._ses_checkpoint)
-                    self.say(f"Projeto salvo e relido: {path} · {stats.get('routed',0)}/{stats.get('connections',0)} conexões.")
+                    self.say(f"Project saved and reloaded: {path} · {stats.get('routed',0)}/{stats.get('connections',0)} connections.")
                     if saved.repour:
-                        self.say(f"Refaça o preenchimento dos planos no EasyEDA ({saved.repour}).")
-                    self.say("Execute o DRC completo no EasyEDA, incluindo componentes e pares diferenciais. A contagem de objetos desconectados pode diferir da de ligações pendentes.")
+                        self.say(f"Refill planes in EasyEDA ({saved.repour}).")
+                    self.say("Run the full DRC in EasyEDA, including components and differential pairs. The count of unconnected objects may differ from the number of open connections.")
                 except Exception as error:
-                    self.say(f"Falha ao salvar projeto: {error}")
+                    self.say(f"Could not save project: {error}")
                     if self.interactive:
-                        QMessageBox.critical(self,"Salvar projeto",str(error))
+                        QMessageBox.critical(self,"Save project",str(error))
             return
         suggested = stem + (".parcial.ses" if partial else ".ses")
         path, _ = QFileDialog.getSaveFileName(self, "Export the Specctra session", suggested, "Specctra session (*.ses)")
@@ -2974,8 +3006,14 @@ class MainWindow(ManualHost, QMainWindow):
         try:
             from weaveengine.fabrication import export_checked
             if self._ses_checkpoint is None:
-                raise ValueError("Nenhum lote validado disponível para exportação SES.")
+                raise ValueError("No validated batch is available for SES export.")
+            if is_dsn(self.dsn_path) and (not str(path).lower().endswith(".ses")
+                    or (os.path.exists(path) and os.path.samefile(path, self.dsn_path))):
+                raise ValueError("Choose a .ses file different from the original DSN.")
             design, result, settings, want = self._ses_checkpoint
+            if is_dsn(self.dsn_path):
+                from weaveengine.resume import stamp_resume
+                require_dsn_identity(self._dsn_identity, stamp_resume({}, None, self.dsn_path, settings))
             m, dfm = export_checked(design, result, path, settings, want)
         except (OSError, ValueError) as error:
             self.say(f"Could not write {path}: {error}")
@@ -2984,7 +3022,7 @@ class MainWindow(ManualHost, QMainWindow):
             return False
         self.say(f"Wrote {path}")
         if dfm:
-            self.say(f"DFM local: {dfm['label']} (parcial). Relatório: {path}.dfm.json")
+            self.say(f"Local DFM: {dfm['label']} (partial). Report: {path}.dfm.json")
         self.say(f"  measured from the file: smallest gap trace-pad {m.track_to_pad:.4f}, trace-trace {m.track_to_track:.4f} "
                  f"(rule {m.required_clearance:g}), trace-edge {m.track_to_edge:.4f} (rule {m.required_edge:g})"
                  f"{'' if m.track_to_keepout == float('inf') else f', trace-keepout {m.track_to_keepout:.4f} (not inside)'} mm; "
@@ -3034,7 +3072,7 @@ class MainWindow(ManualHost, QMainWindow):
             settings.save(self.settings_path)
         except (OSError, ValueError) as error:
             self.configuration.feedback.setText(str(error))
-            self.say(f"Não foi possível salvar: {error}")
+            self.say(f"Could not save: {error}")
             return False
         from weaveengine.resume import compatible_settings
         changed = compatible_settings(settings) != compatible_settings(self.settings)
@@ -3046,8 +3084,8 @@ class MainWindow(ManualHost, QMainWindow):
             # A previous result must never be resumed against changed rules.
             self.result.kept = None
         self._apply_gpu()
-        self.configuration.feedback.setText("Configuração salva. Será aplicada à próxima execução.")
-        self.say(f"Configuração salva em {self.settings_path}")
+        self.configuration.feedback.setText("Settings saved. Changes will apply to the next run.")
+        self.say(f"Settings saved to {self.settings_path}")
         return True
 
     def _detected(self) -> tuple[dict | None, str]:
@@ -3059,9 +3097,9 @@ class MainWindow(ManualHost, QMainWindow):
     def closeEvent(self, event) -> None:
         if (self.interactive and self.main_tabs.currentWidget() is self.live_tab
                 and (self.native_job is not None or (self.job is not None and self.job.running()))
-                and QMessageBox.question(self, "Trabalho local em andamento",
-                    "Fechar o Astra também solicitará a parada do trabalho na aba Placa e progresso. "
-                    "A busca da IA continuará na sessão MCP. Fechar o programa?",
+                and QMessageBox.question(self, "Local job in progress",
+                    "Closing Astra will also request a stop for the job on the Board and progress tab. "
+                    "The AI search will continue in the MCP session. Close the application?",
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes):
             event.ignore()
             return
@@ -3181,7 +3219,7 @@ def self_test(dsn: str, ses: str | None, screenshot: str | None, timeout: float 
                     and not window.act_stop.isEnabled() and window.configuration.isEnabled())
         before = (stats["connections"] - stats["routed"], len(window.result.violations))
         phased = window.settings.execution_mode == "phased"
-        assert window.act_route.text() == "Retomar" and window.act_restart.isEnabled()
+        assert window.act_route.text() == "Resume" and window.act_restart.isEnabled()
         if not run(window.route):
             print("self-test: improving did not finish:", window.phase_label.text())
             print(window.log.toPlainText()[-2000:])

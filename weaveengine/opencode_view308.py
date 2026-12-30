@@ -32,7 +32,7 @@ def _publish(link, source, checkpoint):
     _, status, row = link.inspect()
     _guard(row)
     if status in ("pending", "connected") and not row:
-        raise LinkError("O servidor está abrindo a cópia. Aguarde e confira o estado.")
+        raise LinkError("The server is opening the copy. Wait and check the status.")
     with closing(Workspace(link.root)) as workspace:
         offered = workspace.offer(source, checkpoint)
     return link.connect(offered["board"], source.uid)
@@ -50,7 +50,7 @@ class OpenCodePanel(QFrame):
         self.note = _label()
         self.note.setProperty("role", "small")
         self.note.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.manage_button = QPushButton("Conectar ao OpenCode")
+        self.manage_button = QPushButton("Connect to OpenCode")
         self.manage_button.clicked.connect(self.manage)
         line.addWidget(self.note, 1)
         line.addWidget(self.manage_button)
@@ -66,19 +66,19 @@ class OpenCodePanel(QFrame):
         rows = self.host.live_tab.rows
         other = sum(r["client"].startswith("OpenCode 33 ") for r in rows.values())
         if self.sid and self.sid in rows:
-            message = "OpenCode conectado   ·   " + self.directory
+            message = "OpenCode connected   ·   " + self.directory
             if self.shared != (getattr(self.host, "_live_identity", None), rows[self.sid]["board"]):
-                message += "   ·   Cópia independente. Use Atualizar placa para compartilhar a versão local."
-            action = "Gerenciar OpenCode"
+                message += "   ·   Separate copy. Click Update board to share the local version."
+            action = "Manage OpenCode"
         elif other:
-            message = "Há sessões do OpenCode disponíveis no seletor de placas."
-            action = "Gerenciar OpenCode"
+            message = "OpenCode sessions are available in the board selector."
+            action = "Manage OpenCode"
         elif self.sid:
-            message = "Canal do OpenCode indisponível. Confira a conexão ou reconecte."
-            action = "Reconectar ao OpenCode"
+            message = "OpenCode channel unavailable. Check the connection or reconnect."
+            action = "Reconnect to OpenCode"
         else:
-            message = "A placa local pode ser vista antes de conectar. O OpenCode recebe uma cópia validada."
-            action = "Conectar ao OpenCode"
+            message = "You can view the local board before connecting. OpenCode receives a validated copy."
+            action = "Connect to OpenCode"
         self.note.setText(message)
         self.note.setToolTip(message)
         self.manage_button.setText(action)
@@ -102,7 +102,7 @@ class OpenCodePanel(QFrame):
         h = self.host
         h.main_tabs.setCurrentWidget(h.live_tab)
         h.live_tab.follow_session(self.sid)
-        h.say(f"OpenCode conectado em {folder} · {row['board']}")
+        h.say(f"OpenCode connected to {folder} · {row['board']}")
         self.update_state()
 
 
@@ -117,42 +117,40 @@ class LinkDialog(QDialog):
         body = QVBoxLayout(self)
         body.setContentsMargins(22, 18, 22, 18)
         body.setSpacing(12)
-        heading = _label("Conectar ao OpenCode já aberto")
+        heading = _label("Connect to a running OpenCode instance")
         heading.setStyleSheet("font-size:17px;font-weight:600")
         body.addWidget(heading)
         cp = _snapshot(self.host)
         if cp:
             src, result = cp[0], cp[1][1]
             stats = result.stats
-            board = f"{Path(src).name}  ·  {stats.get('routed', 0)}/{stats.get('connections', 0)} ligações"
+            board = f"{Path(src).name}  ·  {stats.get('routed', 0)}/{stats.get('connections', 0)} connections"
         else:
-            board = "Para compartilhar, abra uma placa EasyEDA com checkpoint validado e aguarde o fim do trabalho local."
+            board = "To share, open an EasyEDA board with a validated checkpoint and wait for local work to finish."
         body.addWidget(_label(board))
-        body.addWidget(_label("Escolha a pasta usada no PowerShell ao abrir o OpenCode."))
+        body.addWidget(_label("Choose the folder you used to start OpenCode in PowerShell."))
         line = QHBoxLayout()
         self.folders = QComboBox()
         self.folders.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.folders.setPlaceholderText("Nenhuma pasta aberta")
+        self.folders.setPlaceholderText("No open folder")
         self.folders.currentIndexChanged.connect(self.inspect)
         line.addWidget(self.folders, 1)
-        self.refresh = QPushButton("Atualizar lista")
+        self.refresh = QPushButton("Refresh list")
         self.refresh.clicked.connect(self.reload)
         line.addWidget(self.refresh)
         body.addLayout(line)
-        self.status = _label("Procurando o serviço local…")
+        self.status = _label("Looking for the local service…")
         self.status.setStyleSheet("padding:10px;background:#e5f2f6;color:#123b4c;border-radius:4px")
         body.addWidget(self.status)
-        body.addWidget(_label("As conversas dessa pasta poderão usar o catálogo MCP do Astra e a cópia da placa. "
-                "A conexão é local. Ao pedir uma análise, dados consultados podem seguir para o modelo escolhido. "
-                "A placa original permanece intacta."))
+        body.addWidget(_label("Chats in this folder will have access to the Astra MCP catalog and the board copy. The connection is local. When you request an analysis, queried data may be sent to the selected model. The original board stays intact."))
         body.addStretch()
         bottom = QHBoxLayout()
         body.addLayout(bottom)
-        for key, text, fn in (("catalog", "Só criar cópia", self.catalog_only),
-                              ("stop", "Desconectar", self.unlink),
-                              ("watch_button", "Ver sessão", self.watch),
-                              ("apply", "Conectar", self.connect_board),
-                              ("cancel", "Fechar", self.reject)):
+        for key, text, fn in (("catalog", "Create copy only", self.catalog_only),
+                              ("stop", "Disconnect", self.unlink),
+                              ("watch_button", "View session", self.watch),
+                              ("apply", "Connect", self.connect_board),
+                              ("cancel", "Close", self.reject)):
             if key == "stop":
                 bottom.addStretch()
             button = QPushButton(text)
@@ -161,12 +159,12 @@ class LinkDialog(QDialog):
             bottom.addWidget(button)
             setattr(self, key, button)
         self.catalog.setEnabled(bool(cp))
-        self.catalog.setToolTip("Salva uma cópia no catálogo local sem conectar uma pasta.")
+        self.catalog.setToolTip("Saves a copy in the local catalog without connecting a folder.")
         self.reset()
 
     def reset(self):
         self.link = self.row = None
-        self.apply.setText("Conectar")
+        self.apply.setText("Connect")
         for b in (self.stop, self.watch_button, self.apply):
             b.setEnabled(False)
 
@@ -175,12 +173,12 @@ class LinkDialog(QDialog):
         self.reset()
         self.folders.clear()
         try:
-            folders = wait_for(self, "Consultando as pastas do OpenCode…", projects)
+            folders = wait_for(self, "Checking OpenCode folders…", projects)
         except Exception as exc:
             self.status.setText(str(exc))
             return
         if not folders:
-            self.status.setText("Abra o OpenCode pelo PowerShell na pasta desejada e clique em Atualizar lista.")
+            self.status.setText("Open OpenCode in the desired folder using PowerShell and click Refresh list.")
             return
         self.folders.blockSignals(True)
         self.folders.addItems(folders)
@@ -196,21 +194,20 @@ class LinkDialog(QDialog):
         self.folders.setToolTip(folder)
         link = Link(folder)
         try:
-            record, state, row = wait_for(self, "Conferindo a conexão desta pasta…", link.inspect)
+            record, state, row = wait_for(self, "Checking the connection for this folder…", link.inspect)
             self.link, self.row = link, row
             if row and state == "connected":
                 self.watch_button.setEnabled(True)
-                self.apply.setText("Atualizar placa")
-                self.status.setText(f"Conectado  ·  {_name(record)}\n{row['board']}\n"
-                                    "Atualizar substitui a sessão por uma nova cópia local.")
+                self.apply.setText("Update board")
+                self.status.setText(f"Connected  ·  {_name(record)}\n{row['board']}\nUpdating replaces the session with a new local copy.")
             elif state in ("pending", "connected"):
-                self.status.setText("Aguardando a placa do servidor. Clique em Atualizar lista para conferir.")
+                self.status.setText("Waiting for the board from the server. Click Refresh list to check.")
                 return
             elif record:
-                self.status.setText("Sem conexão ativa. Reconectar disponibiliza uma nova cópia da placa local.")
-                self.apply.setText("Reconectar")
+                self.status.setText("No active connection. Reconnecting shares a new copy of the local board.")
+                self.apply.setText("Reconnect")
             else:
-                self.status.setText("OpenCode disponível. Clique em Conectar para validar e compartilhar uma cópia.")
+                self.status.setText("OpenCode is available. Click Connect to validate and share a copy.")
             _guard(row)
             self.stop.setEnabled(state is not None)
             self.apply.setEnabled(bool(_snapshot(self.host)))
@@ -229,13 +226,13 @@ class LinkDialog(QDialog):
         self.host._editing = True
         link = self.link
         try:
-            record, row = wait_for(self, "Validando a cópia e aguardando a placa no OpenCode…",
+            record, row = wait_for(self, "Validating the copy and waiting for the board in OpenCode…",
                                    lambda: _publish(link, *cp))
             self.panel.follow(link.directory, row, shared=True)
             self.accept()
         except Exception as exc:
             self.reset()
-            self.status.setText(f"{exc}\nConfira o estado com Atualizar lista.")
+            self.status.setText(f'{exc}\nClick Refresh list to check the status.')
         finally:
             self.host._editing = False
 
@@ -243,14 +240,14 @@ class LinkDialog(QDialog):
         if not self.link:
             return
         try:
-            wait_for(self, "Encerrando a conexão desta pasta…", self.link.disconnect)
+            wait_for(self, "Disconnecting this folder…", self.link.disconnect)
         except Exception as exc:
             self.reset()
-            self.status.setText(f"{exc}\nConfira o estado com Atualizar lista.")
+            self.status.setText(f'{exc}\nClick Refresh list to check the status.')
             return
         if self.panel.directory == self.link.directory:
             self.panel.sid = self.panel.shared = None
-        self.host.say("OpenCode desconectado desta pasta. As cópias salvas foram preservadas.")
+        self.host.say("OpenCode disconnected from this folder. Saved copies have been preserved.")
         self.host.live_tab.refresh(force=True)
         self.accept()
 

@@ -114,7 +114,7 @@ def test_owned_revision_reopens_and_external_change_is_not_overwritten(tmp_path,
         out.stats["humanization"] = {"batches": 2}
         recovery.finalize(out, design, want)
         restored = manual_session30.load_manual(source)[1]
-        assert restored.stats["humanization"]["batches"] == 2 and restored.kept is None
+        assert restored.stats.get("humanization", {}).get("batches") == 2 and restored.kept is None, events[-1]
         target = manual_session30.manual_file(source)
         target.write_bytes(b"external revision")
         recovery.finalize(out, design, want)

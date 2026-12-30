@@ -68,21 +68,21 @@ class Measured:
             for problem in self.issues:
                 if problem["rule"] in ("track_to_pad", "track_to_track", "via_to_copper"):
                     names = " × ".join(str(it.get("net", "")) for it in problem["items"])
-                    problems.append(f"{names} — folga {problem['measured_mm']:.6f} mm, mínimo {problem['minimum_mm']:.6f} mm")
+                    problems.append(f"{names} — clearance {problem['measured_mm']:.6f} mm, minimum {problem['minimum_mm']:.6f} mm")
                     if len(problems) >= 3:
                         break
         if self.outside_copper:
-            problems.append(f"{self.outside_copper} elementos de cobre fora da placa")
+            problems.append(f"{self.outside_copper} copper features outside the board outline")
         if self.via_to_copper < self.required_clearance - self.copper_tol:
-            problems.append(f"afastamento via-cobre {self.via_to_copper:.4f} mm")
+            problems.append(f"via-to-copper clearance {self.via_to_copper:.4f} mm")
         if self.via_to_edge < self.required_edge - 1.1e-3:
-            problems.append(f"afastamento via-borda {self.via_to_edge:.4f} mm")
+            problems.append(f"via-to-edge clearance {self.via_to_edge:.4f} mm")
         if self.drill_to_drill < self.required_drill_spacing - 1e-6:
-            problems.append(f"afastamento entre furos {self.drill_to_drill:.4f} mm")
+            problems.append(f"hole-to-hole clearance {self.drill_to_drill:.4f} mm")
         if self.unknown_layers:
-            problems.append("camadas desconhecidas: " + ", ".join(sorted(set(self.unknown_layers))))
+            problems.append("unknown layers — " + ", ".join(sorted(set(self.unknown_layers))))
         if self.invalid_vias:
-            problems.append(f"{self.invalid_vias} vias com padstack inválido ou não verificado")
+            problems.append(f"{self.invalid_vias} vias with invalid or unverified padstacks")
         problems.extend(self.connectivity_errors)
         problems.extend(self.layer_policy_errors)
         return problems
@@ -148,11 +148,11 @@ def session_connectivity(design: Design, result, path: str):
         root = parse_sexpr(stream.read())
     routes = _child(root, "routes")
     if not routes:
-        raise ValueError("SES sem seção de roteamento")
+        raise ValueError("SES file has no routing section")
     resolution = _child(routes, "resolution")
     scale = UNIT_MM[resolution[1].lower()] / float(resolution[2])
     if not math.isfinite(scale) or scale <= 0:
-        raise ValueError("Resolução SES inválida para verificar conectividade")
+        raise ValueError("Cannot verify connectivity with this invalid SES resolution")
     layers = {name: i for i, name in enumerate(design.board.layers + design.board.unrouted)}
     stacks = {}
     for stack in _children(_child(routes, "library_out") or [], "padstack"):
@@ -160,40 +160,40 @@ def session_connectivity(design: Design, result, path: str):
         for entry in _children(stack, "shape"):
             shape = entry[1] if len(entry) == 2 and isinstance(entry[1], list) else []
             if len(shape) < 3 or shape[0] != "circle":
-                raise ValueError(f"Padstack SES não suportado para conectividade: {stack[1]}")
+                raise ValueError(f"Cannot check connectivity for unsupported SES padstack {stack[1]}")
             layer = layers.get(shape[1])
             if layer is None:
-                raise ValueError(f"Camada de padstack desconhecida: {shape[1]}")
+                raise ValueError(f"Unknown padstack layer {shape[1]}")
             diameter = float(shape[2]) * scale
             x, y = (float(shape[3]) * scale, float(shape[4]) * scale) if len(shape) >= 5 else (0.0, 0.0)
             if not all(math.isfinite(v) for v in (diameter, x, y)) or diameter <= 0:
-                raise ValueError(f"Dimensão de padstack SES inválida: {stack[1]}")
+                raise ValueError(f"Invalid dimensions for SES padstack {stack[1]}")
             copper = Point(x, y).buffer(diameter / 2, quad_segs=32)
             if not copper.covers(Point(0, 0)):
-                raise ValueError(f"Cobre de padstack afastado do furo, conectividade não verificada: {stack[1]}")
+                raise ValueError(f"Copper on padstack {stack[1]} misses the drill. Connectivity is unverified")
             shapes.setdefault(layer, []).append(copper)
         if not shapes or stack[1] in stacks:
-            raise ValueError(f"Padstack SES vazio ou duplicado: {stack[1]}")
+            raise ValueError(f"Empty or duplicate SES padstack {stack[1]}")
         stacks[stack[1]] = {layer: shapely.union_all(parts) for layer, parts in shapes.items()}
 
     copper = []
     wires, _ = _session_data(root)
     for name, layer, width, points in wires:
         if name not in design.net_ids or layer not in layers:
-            raise ValueError(f"Rede ou camada de trilha desconhecida no SES: {name}, {layer}")
+            raise ValueError(f"Unknown SES trace net or layer — {name}, {layer}")
         if not math.isfinite(width) or width <= 0 or len(points) < 2 \
                 or not all(math.isfinite(v) for point in points for v in point):
-            raise ValueError("Geometria de trilha SES inválida para verificar conectividade")
+            raise ValueError("Invalid SES trace geometry prevents connectivity verification")
         copper.append((design.net_ids[name], {layers[layer]: LineString(points).buffer(width / 2, quad_segs=16)}))
     for net in _children(_child(routes, "network_out") or [], "net"):
         if net[1] not in design.net_ids:
-            raise ValueError(f"Rede desconhecida no SES: {net[1]}")
+            raise ValueError(f"Unknown SES net {net[1]}")
         for via in _children(net, "via"):
             if via[1] not in stacks:
-                raise ValueError(f"Padstack de via ausente no SES: {via[1]}")
+                raise ValueError(f"SES file is missing via padstack {via[1]}")
             x, y = float(via[2]) * scale, float(via[3]) * scale
             if not math.isfinite(x) or not math.isfinite(y):
-                raise ValueError("Posição de via SES inválida")
+                raise ValueError("Invalid SES via position")
             copper.append((design.net_ids[net[1]],
                            {layer: affinity.translate(shape, x, y) for layer, shape in stacks[via[1]].items()}))
     original = copy.copy(result)
@@ -275,7 +275,7 @@ def measure(design: Design, ses_path: str, clearance: float | None = None, edge:
             for name, layer in layer_index.items():
                 constraint = board.layer_constraints.get(layer)
                 if obstacle.on(layer) and constraint is not None and not constraint.permits(obstacle.net_id):
-                    out.layer_policy_errors.append(f"Cobre fixo da rede {design.net_names.get(obstacle.net_id, obstacle.net_id)} viola a política de {name}.")
+                    out.layer_policy_errors.append(f"Fixed copper on net {design.net_names.get(obstacle.net_id, obstacle.net_id)} violates the layer policy for {name}.")
     # Read actual exported padstack sizes, not just the requested rule. An
     # unsupported stack must never silently receive a clean DRC result.
     dimensions = via_sizes(root, rules.via_drill)
@@ -373,7 +373,7 @@ def measure(design: Design, ses_path: str, clearance: float | None = None, edge:
     smallest_width = math.inf
     for wire, (net, layer, width, pts) in enumerate(wires):
         if layer in layer_index and not board.can_route(design.net_ids.get(net, -1), layer_index[layer]):
-            out.layer_policy_errors.append(f"Trilha exportada da rede {net} em camada proibida: {layer}.")
+            out.layer_policy_errors.append(f"Exported trace on net {net} uses prohibited layer {layer}.")
             flag("layer_policy", lambda: [track_item(wire)])
         out.widths.setdefault(net, set()).add(round(width, 6))
         if sources is not None and width < smallest_width:
@@ -387,7 +387,7 @@ def measure(design: Design, ses_path: str, clearance: float | None = None, edge:
         from weaveengine.board import width_violation
         if issue := width_violation(board,layer_index.get(layer,-1),line,width,width/2):
             key, low, high = issue
-            out.layer_policy_errors.append(f"Trilha {net} em {layer}, região {key}: {width:g} mm fora de {low:g} a {high:g} mm.")
+            out.layer_policy_errors.append(f"Trace {net} on {layer} in region {key} is {width:g} mm wide, outside the permitted range of {low:g} to {high:g} mm.")
             flag("trace_width", lambda: [track_item(wire)], width, low if width < low else high)
         if necks and wire_sources and wire_sources[wire][0] == "stub":
             special = necks.get(wire_sources[wire][1])

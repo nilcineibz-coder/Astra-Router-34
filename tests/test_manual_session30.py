@@ -48,7 +48,7 @@ def test_checkpoint_is_separate_atomic_and_bound_to_board(tmp_path, monkeypatch)
     os.utime(auto, (path.stat().st_mtime + 2,) * 2)
     assert load_manual(source) is None and load_manual(source, newest=False)
     Path(source).write_bytes(b"new board")
-    with pytest.raises(ValueError, match="mudou"):
+    with pytest.raises(ValueError, match="changed"):
         load_manual(source, newest=False)
 
 
@@ -56,7 +56,7 @@ def test_complete_gate_rejects_contact_loss_unless_operator_deleted(tmp_path, mo
     source, case = setup_case(tmp_path, monkeypatch, True)
     editor = ManualEditor(*case)
     assert editor.commit(editor.delete(7, 0))
-    with pytest.raises(ValueError, match="interrompe"):
+    with pytest.raises(ValueError, match="breaks"):
         validate(case, editor.result)
     saved = validate(case, editor.result, editor.deleted_nets)
     assert saved[1].stats["routed"] == 0 and len(saved[1].unrouted) == 1
@@ -77,15 +77,15 @@ def test_disallow_disabled_rules_native_proof_and_unvalidated(tmp_path, monkeypa
     source, case = setup_case(tmp_path, monkeypatch, True)
     design, result, settings, want = case
     settings.ignore_keepouts = True
-    with pytest.raises(ValueError, match="proibidas"):
+    with pytest.raises(ValueError, match="keepouts"):
         input_checkpoint(source, settings, case)
     settings.ignore_keepouts = False
     result.stats["final_accepted"] = False
-    with pytest.raises(ValueError, match="validado"):
+    with pytest.raises(ValueError, match="validated"):
         input_checkpoint(source, settings, case)
     result.stats["final_accepted"] = True
     result.stats["native_validation_required"] = True
-    with pytest.raises(ValueError, match="externa"):
+    with pytest.raises(ValueError, match="external"):
         input_checkpoint(source, settings, case)
 
 

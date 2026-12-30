@@ -27,19 +27,19 @@ def _validated_input(checkpoint, settings, connections):
             or result.stats.get("native_validation_required") or result.violations
             or any(s.ignore_keepouts or s.native_plane_validation for s in (settings, policy))
             or not result.stats.get("final_drc_ok") or not result.stats.get("final_accepted")):
-        raise ValueError("Use uma placa EasyEDA validada internamente com todas as restrições ativas.")
+        raise ValueError("Use an internally validated EasyEDA board with all restrictions enabled.")
     if not result.stats.get("manual30"):
         if connections is not None:
-            raise ValueError("Consulte as pendências da revisão validada no editor antes de indicar os IDs.")
+            raise ValueError("Check open connections in the validated editor revision before entering IDs.")
         checkpoint = manual_session30.validate(checkpoint, result)
         result = checkpoint[1]
     if "checkpoint_pad_groups" not in result.stats:
-        raise ValueError("Valide a conectividade antes de recuperar pendências.")
+        raise ValueError("Validate connectivity before recovering open connections.")
     if connections is not None and (type(connections) not in (list, tuple)
             or not 1 <= len(connections) <= 100
             or any(type(i) is not int or i not in result.unrouted for i in connections)
             or len(set(connections)) != len(connections)):
-        raise ValueError("Selecione de 1 a 100 IDs distintos de pending desta revisão.")
+        raise ValueError("Select 1 to 100 distinct pending IDs from this revision.")
     return checkpoint
 
 
@@ -54,7 +54,7 @@ def _queue(checkpoint, connections):
         c = base.connections[key]
         a, b, n = c.src, c.dst, c.net_id
         if n < 0 or any(p not in view.pins or view.pins[p].net_id != n for p in (a, b)):
-            raise ValueError("Terminais inválidos na revisão de origem.")
+            raise ValueError("Invalid terminals in the source revision.")
         src, dst = view.pins[a], view.pins[b]
         shared = any(src.on(i) and dst.on(i) for i in view.allowed(n))
         rank = (not shared, dist(src.centre, dst.centre), n, a, b, key)
@@ -84,20 +84,20 @@ def _access_pairs(view, witness):
 def _blockage(view, editor, source, target, common, check):
     """Reuse the MCP probe for this pair. A failed probe is not proof of impossibility."""
     if not common:
-        return "camadas sem acesso direto comum", []
+        return "no shared layer for direct access", []
     paths = []
     for path in _paths(view, editor, source, target, common, 5, {}):
         check()
         paths.append(path)
     if not paths:
-        return "acesso ao terminal", []
+        return "terminal access", []
     path = min(paths, key=lambda x: x["blocker_count"])
-    names = {"trace": "trilha", "pad": "pad", "via": "via", "board_edge": "borda",
-             "width_region": "regra de largura", "keepout": "área proibida",
-             "track_keepout": "área proibida", "fixed_copper": "cobre fixo",
-             "fixed_via": "via fixa", "drop": "gota de cobre"}
+    names = {"trace": "trace", "pad": "pad", "via": "via", "board_edge": "board edge",
+             "width_region": "width rule", "keepout": "keepout",
+             "track_keepout": "keepout", "fixed_copper": "fixed copper",
+             "fixed_via": "fixed via", "drop": "teardrop"}
     obstacles = [names.get(h["type"], h["type"]) for h in path["blockers"]]
-    return ", ".join(dict.fromkeys(obstacles)) or path["reason"] or "sem caminho direto", paths
+    return ", ".join(dict.fromkeys(obstacles)) or path["reason"] or "no direct path", paths
 
 
 def _moves(editor, paths, check):
@@ -148,7 +148,7 @@ def _accept(checkpoint, draft, witnesses, before, total):
     after, count = connection_counts(current)
     if (count != total or after-before < len(witnesses) or not signal_bridge.witnessed(witnesses, current)
             or result.violations or not result.stats["final_drc_ok"]):
-        raise ValueError("A validação não confirmou a ligação solicitada.")
+        raise ValueError("Validation did not confirm the requested connection.")
     return checked, after
 
 
@@ -248,7 +248,7 @@ def _try_one(checkpoint, settings, witness, attempt, allow_move, check, until, a
     view = _View(checkpoint, net=net)
     layers = sorted(view.allowed(net), key=lambda k: (settings.layer_cost.get(view.layers[k], 1.), k))
     if not layers:
-        attempt.update(status="blocked", cause="nenhuma camada permitida")
+        attempt.update(status="blocked", cause="no permitted layer")
         return None
     editor = ManualEditor(*checkpoint)
     stats = dict(draws=0, windows=0, maps=0, solves=0, guided=0, iterations=0, links=0,
@@ -342,9 +342,9 @@ def recover(checkpoint, settings, *, connections=None, seconds=60, limit=5, allo
     whole-board audit finishes atomically. No new work starts after the budget.
     """
     if type(seconds) is not int or not 1 <= seconds <= 900 or type(limit) is not int or not 1 <= limit <= 100:
-        raise ValueError("Use 1 a 900 segundos e um limite de 1 a 100 tentativas.")
+        raise ValueError("Choose 1 to 900 seconds and a limit of 1 to 100 attempts.")
     if type(allow_move) is not bool or type(allow_vias) is not bool:
-        raise ValueError("As permissões de movimento e vias exigem valores booleanos.")
+        raise ValueError("Move and via permissions require Boolean values.")
     start = monotonic()
     deadline = start + seconds
     checkpoint = _validated_input(checkpoint, settings, connections)

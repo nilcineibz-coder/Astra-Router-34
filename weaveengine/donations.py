@@ -73,8 +73,8 @@ class DonationTab(QScrollArea):
         layout.setSpacing(16)
         title = QHBoxLayout()
         words = QVBoxLayout()
-        words.addWidget(_label("APOIE O ASTRA", "kicker"))
-        words.addWidget(_label("Que tal um café?", "heading", True))
+        words.addWidget(_label("SUPPORT ASTRA", "kicker"))
+        words.addWidget(_label("Buy me a coffee", "heading", True))
         title.addLayout(words, 1)
         cup = QPixmap()
         if cup.loadFromData(_CUP, "SVG"):
@@ -83,8 +83,8 @@ class DonationTab(QScrollArea):
             title.addWidget(icon)
         layout.addLayout(title)
         layout.addWidget(_label(
-            "Se o Astra poupou seu tempo no roteamento, você pode apoiar o projeto "
-            "com um café. A contribuição é voluntária e você escolhe o valor.",
+            "If Astra saved you time routing a board, you can support development "
+            "with a coffee. Donations are optional. Choose any amount.",
             wrap=True))
 
         card = QFrame()
@@ -92,27 +92,27 @@ class DonationTab(QScrollArea):
         details = QVBoxLayout(card)
         details.setContentsMargins(24, 20, 24, 22)
         details.setSpacing(14)
-        details.addWidget(_label("Chave Pix aleatória", "section"))
+        details.addWidget(_label("Random Pix key", "section"))
         self.key_label = _label(PIX_KEY, "value", True)
         self.key_label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
-        self.key_label.setAccessibleName("Chave Pix aleatória")
+        self.key_label.setAccessibleName("Random Pix key")
         details.addWidget(self.key_label)
-        self.copy_button = QPushButton("Copiar chave Pix")
+        self.copy_button = QPushButton("Copy Pix key")
         self.copy_button.setCursor(Qt.PointingHandCursor)
         self.copy_button.clicked.connect(self._copy)
         self.reset = QTimer(self)
         self.reset.setSingleShot(True)
-        self.reset.timeout.connect(lambda: self.copy_button.setText("Copiar chave Pix"))
+        self.reset.timeout.connect(lambda: self.copy_button.setText("Copy Pix key"))
         details.addWidget(self.copy_button)
         details.addWidget(_label(
-            "No aplicativo do seu banco, escolha Pix por chave aleatória, cole a chave "
-            "e confira o destinatário antes de confirmar.", "note", True))
+            "In your Brazilian banking app, select Pix, choose a random key, "
+            "paste the key and check the recipient before confirming.", "note", True))
         layout.addWidget(card)
-        layout.addWidget(_label("Obrigado por usar o Astra. Todos os recursos são gratuitos.", "note", True))
+        layout.addWidget(_label("Thank you for using Astra. All features are free.", "note", True))
 
     def _copy(self):
         clipboard = QApplication.clipboard()
         clipboard.setText(PIX_KEY)
         success = clipboard.text() == PIX_KEY
-        self.copy_button.setText("Chave Pix copiada" if success else "Selecione e copie a chave acima")
+        self.copy_button.setText("Pix key copied" if success else "Select and copy the key above")
         self.reset.start(2200)

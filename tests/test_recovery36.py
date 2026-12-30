@@ -164,7 +164,7 @@ def test_no_guess_for_failure_and_no_external_proof_bypass():
     cp[1].board.obstacles = [Obstacle(box(7, 0, 8, 20))]
     new, report = recover(cp, cp[2], allow_vias=False, seconds=60)
     assert new is None and not report["delta"]
-    assert "proibida" in report["attempts"][0]["cause"]
+    assert "keepout" in report["attempts"][0]["cause"]
     assert recover(cp, cp[2], cancelled=lambda: True)[1]["attempted"] == 0
     with pytest.raises(ValueError):
         recover(cp, replace(cp[2], ignore_keepouts=True))

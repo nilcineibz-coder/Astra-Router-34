@@ -35,9 +35,9 @@ def test_old_settings_new_block_and_resume(qt41, tmp_path):
         interval.setValue(22)
         assert form.controls["completude_minutos"].value() == 30
         combo = form.controls["modo_completude"]
-        assert combo.currentText() == "Mediante solicitação"
+        assert combo.currentText() == "Ask first"
         combo.setCurrentIndex(combo.findData("auto"))
-        assert combo.currentText() == "Automático"
+        assert combo.currentText() == "Automatically"
         form.controls["completude_minutos"].setValue(11)
         form.settings().save(str(path))
         updated = Settings.load(str(path))
@@ -84,7 +84,7 @@ def test_question_does_not_block_the_router(qt41, monkeypatch, tmp_path, option)
             dialog.close()
             assert job._reply41.value == -7
         assert window._question41 is None
-        assert window.main_tabs.tabText(window.main_tabs.indexOf(window.donation_tab)) == "Doações"
+        assert window.main_tabs.tabText(window.main_tabs.indexOf(window.donation_tab)) == "Donations"
     finally:
         window._dismiss_completion()
         window.job = None
@@ -101,11 +101,11 @@ def test_countdown_after_exhaustion_is_not_recovery(qt41, monkeypatch, tmp_path)
         window.execution = dict(stage="search")
         window._completion_event(dict(action="waiting", ready_at=window.started + 60))
         window._execution_status(time.monotonic())
-        assert window.pass_label.text() == "Espera"
-        assert "faltam" in window.phase_label.text()
+        assert window.pass_label.text() == "Waiting"
+        assert "until completion mode check" in window.phase_label.text()
         window._completion_event(dict(action="switch", text="Recuperando"))
         window._execution_status(time.monotonic())
-        assert window.pass_label.text() == "Modo completude"
+        assert window.pass_label.text() == "Completion mode"
     finally:
         window.close()
         qt41.processEvents()

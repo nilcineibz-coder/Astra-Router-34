@@ -143,7 +143,7 @@ def test_negotiation_settings_roundtrip_and_resume(tmp_path, name):
     setattr(original, name, True)
     original.save(config)
     assert getattr(Settings.load(config).options(), name) is True
-    with pytest.raises(ValueError, match="mudaram"):
+    with pytest.raises(ValueError, match="have changed"):
         verify_resume(source, original, saved)
 
 @pytest.mark.parametrize("name", ["paralelo_negociacao", "localizar_em_lote"])
@@ -160,5 +160,5 @@ def test_retired_search_options_are_never_silently_reactivated(tmp_path, name):
     state["resume_settings"][name] = False
     verify_resume(config, settings, state)
     state["resume_settings"][name] = True
-    with pytest.raises(ValueError, match="mudaram"):
+    with pytest.raises(ValueError, match="have changed"):
         verify_resume(config, settings, state)

@@ -100,8 +100,8 @@ def test_profiles_and_legacy(app,tmp_path):
     editor.writers["repulsao_mostrar"](True)
     editor.writers["proteger_planos"](True)
     editor.writers["fanout_reach"](3.)
-    assert 'até 6 mm' in editor.radius_note.text()
-    assert 'Proteger' in editor.option_warnings['repulsao_peso'].text()
+    assert 'up to 6 mm' in editor.radius_note.text()
+    assert 'Protecting' in editor.option_warnings['repulsao_peso'].text()
     cfg=editor.settings()
     cfg.save(path)
     assert cfg==Settings.load(path)
@@ -111,7 +111,7 @@ def test_profiles_and_legacy(app,tmp_path):
     cfg.repulsao_mostrar=False
     verify_resume(path,cfg,state)
     cfg.repulsao_peso=0
-    with pytest.raises(ValueError,match='mudaram'):
+    with pytest.raises(ValueError,match='have changed'):
         verify_resume(path,cfg,state)
     editor.deleteLater()
 

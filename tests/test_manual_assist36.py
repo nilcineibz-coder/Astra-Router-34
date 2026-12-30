@@ -95,16 +95,16 @@ def test_jumps_and_rebuilds_navigation_after_delete_draw_and_undo(editor):
     d.undo()
     assert nav.list.count() == 2
     d.request_focus36({"pads": (3, 2)})
-    assert "indicação" in d.status.text() and nav.pair is None
+    assert "missing from" in d.status.text() and nav.pair is None
     d.request_focus36({"wire": 2, "segment": 88})
-    assert "indicação" in d.status.text() and not d.selection
+    assert "missing from" in d.status.text() and not d.selection
 
 
 def test_zoom_cannot_bypass_restricted_layer(editor):
     d = editor
     d.board.layer_constraints[0] = LayerConstraint(allowed_nets=frozenset({1}))
     d.request_focus36({"pads": (0, 1)})
-    assert "permitida" in d.status.text()
+    assert "allowed" in d.status.text()
     click(d, 4, 4)
     assert not d.start and not d.editor.dirty
 
@@ -116,7 +116,7 @@ def test_via_proposal_is_optional_checked_and_reversible(editor, monkeypatch):
     assert d.start == (4, 4)
     d.board.layer_constraints[1] = LayerConstraint(allowed_nets=frozenset({1}))
     d.suggest_via(1)
-    assert "Nenhuma via" in d.status.text() and not d.editor.dirty
+    assert "None of the tested via positions" in d.status.text() and not d.editor.dirty
     del d.board.layer_constraints[1]
     proposals = []
     answers = [QMessageBox.No, QMessageBox.Yes]

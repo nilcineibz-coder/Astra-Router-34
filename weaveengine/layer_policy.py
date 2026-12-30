@@ -23,13 +23,13 @@ class LayerConstraint:
             try:
                 normalized = frozenset(value)
             except TypeError:
-                raise ValueError(f"{name}: conjunto de redes inválido") from None
+                raise ValueError(f"{name}: invalid net set") from None
             if any(type(net) is not int or net < 0 for net in normalized):
-                raise ValueError(f"{name}: identificadores de redes devem ser inteiros não negativos")
+                raise ValueError(f"{name}: net IDs must be nonnegative integers")
             object.__setattr__(self, name, normalized)
         factor = self.preference_factor
         if type(factor) not in (int, float) or not math.isfinite(factor) or not 0 < factor <= 1:
-            raise ValueError("O fator de preferência deve ser maior que zero e no máximo 1")
+            raise ValueError("The preference factor must be greater than zero and at most 1")
 
     def permits(self, net):
         return net not in self.forbidden_nets and (self.allowed_nets is None or net in self.allowed_nets)
@@ -41,27 +41,27 @@ MODES = frozenset({"free", "preferred", "exclusive", "blocked", "forbidden"})
 def validate_policies(rows):
     """Validate schema without a board and return an independent canonical list."""
     if not isinstance(rows, list):
-        raise ValueError("As políticas de camadas devem ser uma lista")
+        raise ValueError("Layer policies must be a list")
     seen, normalized = set(), []
     for row in rows:
         if not isinstance(row, dict) or set(row) - {"layer", "mode", "nets", "preference_factor"}:
-            raise ValueError("Política de camada inválida ou com campos desconhecidos")
+            raise ValueError("Invalid layer policy or unknown fields")
         layer, mode, nets = row.get("layer"), row.get("mode"), row.get("nets", [])
         if not isinstance(layer, str) or not layer.strip():
-            raise ValueError("Informe o nome exato da camada")
+            raise ValueError("Enter the exact layer name")
         if layer in seen:
-            raise ValueError(f"Políticas duplicadas para a camada {layer}")
+            raise ValueError(f"Duplicate policies for layer {layer}")
         seen.add(layer)
         if not isinstance(mode, str) or mode not in MODES:
-            raise ValueError(f"Modo inválido para a camada {layer}")
+            raise ValueError(f"Invalid mode for layer {layer}")
         if not isinstance(nets, list) or any(not isinstance(net, str) or not net.strip() for net in nets):
-            raise ValueError(f"Lista de redes inválida para a camada {layer}")
+            raise ValueError(f"Invalid net list for layer {layer}")
         if len(nets) != len(set(nets)):
-            raise ValueError(f"Redes duplicadas na camada {layer}")
+            raise ValueError(f"Duplicate nets on layer {layer}")
         if mode in {"preferred", "exclusive", "forbidden"} and not nets:
-            raise ValueError(f"Selecione pelo menos uma rede para a camada {layer}")
+            raise ValueError(f"Select at least one net for layer {layer}")
         if mode in {"free", "blocked"} and nets:
-            raise ValueError(f"O modo {mode} não recebe redes na camada {layer}")
+            raise ValueError(f"Mode {mode} does not accept nets on layer {layer}")
         factor = row.get("preference_factor", .5)
         LayerConstraint(preference_factor=factor)
         normalized.append({"layer": layer, "mode": mode, "nets": list(nets), "preference_factor": float(factor)})
@@ -73,24 +73,24 @@ def apply_policies(board, rows):
     rows = validate_policies(rows)
     layer_names = [*board.layers, *board.unrouted]
     if len(layer_names) != len(set(layer_names)):
-        raise ValueError("Nomes físicos de camadas duplicados impedem aplicar a política")
+        raise ValueError("Duplicate physical layer names prevent applying the policy")
     names = {}
     for net, name in board.net_names.items():
         if name in names and names[name] != net:
-            raise ValueError(f"Nome de rede ambíguo: {name}")
+            raise ValueError(f"Ambiguous net name: {name}")
         names[name] = net
     constraints = {}
     for row in rows:
         if row["layer"] not in layer_names:
-            raise ValueError(f"Camada desconhecida: {row['layer']}")
+            raise ValueError(f"Unknown layer: {row['layer']}")
         unknown = set(row["nets"]) - names.keys()
         if unknown:
-            raise ValueError("Redes desconhecidas: " + ", ".join(sorted(unknown)))
+            raise ValueError("Unknown nets: " + ", ".join(sorted(unknown)))
         layer = layer_names.index(row["layer"])
         nets = frozenset(names[name] for name in row["nets"])
         mode = row["mode"]
         if mode == "preferred" and layer >= len(board.layers):
-            raise ValueError(f"{row['layer']}: camada não habilitada para trilhas; escolha uma camada roteável")
+            raise ValueError(f"{row['layer']}: this layer does not allow traces. Choose a routable layer")
         if mode == "free":
             continue
         constraints[layer] = LayerConstraint(
@@ -104,8 +104,8 @@ def apply_policies(board, rows):
         for layer, constraint in constraints.items():
             if obstacle.on(layer) and not constraint.permits(obstacle.net_id):
                 name = board.net_names.get(obstacle.net_id, str(obstacle.net_id))
-                raise ValueError(f"A trilha fixa da rede {name} viola a política da camada {layer_names[layer]}; "
-                                 "corrija a trilha no CAD ou ajuste a política")
+                raise ValueError(f"The fixed trace on net {name} violates the policy for layer {layer_names[layer]}. "
+                                 "Fix the trace in CAD or adjust the policy")
     board.layer_constraints = constraints
 
 

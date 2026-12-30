@@ -136,7 +136,7 @@ def test_duplicate_via_ids_and_real_copper_gaps_are_not_hidden():
     assert connection_counts(copper_connectivity(result)) == (0, 2)
     assert not guard.accepts(result, lambda r: True)
     result.vias = [Pad.circle(90, 5, 10, .3, 0, is_via=True), Pad.circle(90, 6, 10, .3, 0, is_via=True)]
-    with pytest.raises(ValueError, match="duplicados"):
+    with pytest.raises(ValueError, match="Duplicate via IDs"):
         FrozenRouting.capture(result)
 
 
@@ -294,11 +294,11 @@ def test_via_area_alone_cannot_hide_a_reshaped_or_different_span_via():
 def test_connectivity_rejects_duplicate_terminals_and_colliding_via_identifiers():
     result = routing()
     result.board.pads.append(copy.copy(result.board.pads[0]))
-    with pytest.raises(ValueError, match="terminais duplicados"):
+    with pytest.raises(ValueError, match="Duplicate terminal IDs"):
         copper_connectivity(result)
     result.board.pads.pop()
     result.vias = [Pad.circle(1, 10, 10, .3, 0, is_via=True)]
-    with pytest.raises(ValueError, match="conflitantes"):
+    with pytest.raises(ValueError, match="conflict with terminal IDs"):
         copper_connectivity(result)
 
 

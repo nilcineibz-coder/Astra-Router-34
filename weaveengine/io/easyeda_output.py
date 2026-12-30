@@ -34,7 +34,7 @@ def copper_locks(design):
             for j in tree.query(pad.shape, predicate="intersects"):
                 o = copper[j]
                 if pad.layers is None or o.layers is None or pad.layers & o.layers:
-                    locks[owner] = f"{pad.name} em contato com {o.native_id}"
+                    locks[owner] = f"{pad.name} touches {o.native_id}"
                     break
             if owner in locks:
                 break
@@ -46,7 +46,7 @@ def _append(db, source, shifts, additions, *, repour=False):
         "SELECT b.uuid,b.history_uuid,b.modifier_uuid FROM projects p "
         "JOIN branches b ON p.branch_uuid=b.uuid AND p.uuid=b.project_uuid").fetchone()
     if head != source.revision:
-        raise ValueError("A revisão do projeto mudou. Reabra a placa.")
+        raise ValueError("The project revision has changed. Reopen the board.")
     ticket = db.execute("SELECT coalesce(max(ticket),0) FROM project_structures").fetchone()[0]
     records, count = _edit_records(_history(db, branch, head), source, shifts, additions,
                                   repour=repour, ticket=ticket, author=author)
@@ -108,7 +108,7 @@ def _edit_records(blocks, source, shifts, additions, *, repour, ticket=0, author
                 else:
                     components.pop(key,None)
     if dochead is None or set(components) != set(shifts):
-        raise ValueError("Placa ou componente ausente na revisão.")
+        raise ValueError("Board or component missing from this revision.")
     now = int(time.time()*1000)
     def line(h,v):
         return json.dumps(h,separators=(",",":"))+"||"+json.dumps(v,separators=(",",":"),allow_nan=False)+"|"
@@ -116,7 +116,7 @@ def _edit_records(blocks, source, shifts, additions, *, repour, ticket=0, author
     for owner,(dx,dy) in shifts.items():
         comp,first = components[owner]
         if comp.get("locked"):
-            raise ValueError("Componente travado no projeto: "+owner)
+            raise ValueError("Component locked in the project: "+owner)
         ticket += 1
         records.append(line(dict(type="COMPONENT",id=owner,ticket=ticket,firstTicket=first),
                             dict(comp,x=comp["x"]+dx/MIL,y=comp["y"]+dy/MIL)))
@@ -148,7 +148,7 @@ def _write_portable(source, target, shifts, additions, repour):
         member = portable_member(archive)
         block = portable_records(archive)
         if hashlib.sha256(block.encode("utf-8")).hexdigest() != source.revision:
-            raise ValueError("A revisão do projeto mudou. Reabra a placa.")
+            raise ValueError("The project revision has changed. Reopen the board.")
         records, count = _edit_records([block], source, shifts, additions, repour=repour)
         if records:
             # Portable projects serialize a snapshot, so update the selected
@@ -190,7 +190,7 @@ def _write_copy(source, target, shifts, additions, verify, *, repour=False, easy
     suffix = Path(source).suffix.lower()
     if (suffix not in NATIVE_SUFFIXES or path.suffix.lower() != suffix
             or path.exists() or path.resolve() == Path(source).resolve()):
-        raise ValueError(f"Escolha um novo nome {suffix} para a cópia.")
+        raise ValueError(f"Choose a new file name ending in {suffix} for the copy.")
     with tempfile.TemporaryDirectory(dir=path.parent) as folder:
         candidate = Path(folder) / ("placa" + suffix)
         if suffix == ".epro2" and is_zipfile(source):
@@ -202,7 +202,7 @@ def _write_copy(source, target, shifts, additions, verify, *, repour=False, easy
                 with db:
                     revision, count = _append(db, source, shifts, additions, repour=repour)
                 if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                    raise ValueError("A cópia do projeto falhou na verificação do banco.")
+                    raise ValueError("The project copy failed the database check.")
         design = read_project(candidate, routing_board=source.uid, expected_revision=revision,
                               easyeda_planos=easyeda_planos)
         if verify_native is not None:
@@ -223,25 +223,25 @@ def save_placement(source,target,offsets):
     locks = copper_locks(design)
     for owner,xy in shifts.items():
         if owner in locks:
-            raise ValueError("Cobre preservado: "+locks[owner])
+            raise ValueError("Preserved copper: "+locks[owner])
         if len(xy)!=2 or not all(map(math.isfinite,xy)):
-            raise ValueError("Deslocamento inválido.")
+            raise ValueError("Invalid displacement.")
     def verify(updated):
         for owner,part,new in zip(design.native_owners,design.board.components,updated.board.components,strict=True):
             dx,dy = shifts.get(owner,(0,0))
             if part.reference!=new.reference or math.dist((part.x+dx,part.y+dy),(new.x,new.y))>1e-7:
-                raise ValueError("Falha ao conferir posição de "+part.reference)
+                raise ValueError("Could not verify the position of "+part.reference)
             for old_idx,new_idx in zip(part.pads,new.pads,strict=True):
                 p,q = design.board.pads[old_idx],updated.board.pads[new_idx]
                 shape = affinity.translate(p.shape,dx,dy)
                 if (p.net_id,p.layers)!=(q.net_id,q.layers) or shape.hausdorff_distance(q.shape)>1e-7:
-                    raise ValueError("Falha ao conferir pad "+p.name)
+                    raise ValueError("Could not verify pad "+p.name)
         unexpected = shifts.keys() & copper_locks(updated).keys()
         if unexpected:
-            raise ValueError("Um componente movido passou a tocar cobre preservado.")
+            raise ValueError("A moved component now touches preserved copper.")
         for owner,part in zip(updated.native_owners,updated.board.components):
             if owner in shifts and any(not updated.board.outline.covers(updated.board.pads[i].shape) for i in part.pads):
-                raise ValueError("Pad fora da placa: "+part.reference)
+                raise ValueError("Pad outside the board: "+part.reference)
     return _write_copy(source,target,shifts,[],verify)
 
 
@@ -260,7 +260,7 @@ def _project_copper(project):
                 "ON b.uuid=p.branch_uuid AND b.project_uuid=p.uuid").fetchone()
             docs, heads = _documents(_history(db, branch, revision), routing=True)
     if revision != project.revision or heads.get(project.uid) != "PCB":
-        raise ValueError("A placa ou a revisão mudou durante a conferência do cobre.")
+        raise ValueError("The board or revision changed during copper verification.")
     return {key: value for key, value in docs[project.uid].items()
             if key[0] in ("LINE", "VIA", "ARC", "FILL")}
 
@@ -284,7 +284,7 @@ def _session_copper(session, design, drill):
         if ({c[1] for c in circles} != set(design.native_layers)
                 or len({float(c[2]) for c in circles}) != 1
                 or any(float(offset) != 0 for c in circles for offset in c[3:])):
-            raise ValueError("A via do SES não corresponde a uma via passante uniforme do EasyEDA.")
+            raise ValueError("The SES via does not match an EasyEDA uniform through via.")
     wires, vias = _session_data(root)
     return step, wires, list(zip(vias, via_sizes(root, drill), strict=True))
 
@@ -295,7 +295,7 @@ def _verify_copper(source, candidate, updated, step, wires, vias):
     after = _project_copper(candidate)
     for key, value in before.items():
         if after.pop(key, None) != value:
-            raise ValueError(f"Cobre original alterado na cópia nativa ({key[0]} {key[1]}).")
+            raise ValueError(f"Original copper changed in the native copy ({key[0]} {key[1]}).")
 
     expected = Counter()
     for net, layer, width, points in wires:
@@ -314,7 +314,7 @@ def _verify_copper(source, candidate, updated, step, wires, vias):
         # JSON numbers written by this exporter round-trip exactly. Reject even
         # an off-grid change that would disappear when rounded back to SES.
         if value != origin + n * step / MIL:
-            raise ValueError("Cobre da cópia nativa fora da grade do SES.")
+            raise ValueError("Copper in the native copy falls outside the SES grid.")
         return n
 
     for (tag, key), item in after.items():
@@ -326,12 +326,12 @@ def _verify_copper(source, candidate, updated, step, wires, vias):
             signature = (tag, item["netName"], tick(item["centerX"], ox), tick(item["centerY"], oy),
                          tick(item["viaDiameter"]), item["holeDiameter"])
         else:
-            raise ValueError(f"Cobre inesperado na cópia nativa ({tag} {key}).")
+            raise ValueError(f"Unexpected copper in the native copy ({tag} {key}).")
         if not expected[signature]:
-            raise ValueError(f"Cobre da cópia nativa diverge do SES ({tag} {key}).")
+            raise ValueError(f"Copper in the native copy differs from the SES ({tag} {key}).")
         expected[signature] -= 1
     if any(expected.values()):
-        raise ValueError("Falta cobre do SES na cópia nativa.")
+        raise ValueError("The native copy is missing copper from the SES.")
 
 
 def save_routing(source,target,checkpoint, *, continuation_settings=None):
@@ -340,12 +340,12 @@ def save_routing(source,target,checkpoint, *, continuation_settings=None):
     from weaveengine.io.check import session_connectivity
     design,result,settings,want = checkpoint
     if source.redo:
-        raise ValueError("A saída nativa exige preservação do cobre importado.")
+        raise ValueError("Native output requires the imported copper to be preserved.")
     with tempfile.TemporaryDirectory() as folder:
         session = str(Path(folder)/"validacao.ses")
         measured,_ = export_checked(design,result,session,settings,want)
         if not measured.ok:
-            raise ValueError("O checkpoint falhou na validação de cobre.")
+            raise ValueError("The checkpoint failed copper validation.")
         partitions = session_connectivity(design,result,session)
         step, wires, vias = _session_copper(session, design, result.board.rules.via_drill)
     ox,oy = design.native_origin
@@ -361,7 +361,7 @@ def save_routing(source,target,checkpoint, *, continuation_settings=None):
     def verify(updated):
         fixed = SimpleNamespace(board=updated.board,vias=[],polylines={})
         if copper_connectivity(fixed)!=partitions:
-            raise ValueError("As ligações da cópia nativa divergem do checkpoint.")
+            raise ValueError("The connections in the native copy differ from the checkpoint.")
     def verify_native(candidate, updated):
         _verify_copper(source, candidate, updated, step, wires, vias)
         prior = result.stats.get("checkpoint_pad_groups")

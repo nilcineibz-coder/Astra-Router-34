@@ -70,26 +70,26 @@ def check_input(board, expected):
         name = re.sub(r"@\d+$", "", pad["name"])
         candidates = [i for i in remaining if native[i]["ref"] + "-" + native[i]["pin"] == name]
         if not candidates:
-            raise ValueError(f"O DSN não corresponde à placa KiCad: pad {pad['name']} ausente")
+            raise ValueError(f"DSN mismatch. Pad {pad['name']} is missing from the KiCad board")
         x, y = pad["position"]
         matched = [i for i in candidates if math.dist(native[i]["position"], [pcbnew.FromMM(x), pcbnew.FromMM(-y)]) <= 2000]
         if not matched:
-            raise ValueError(f"O DSN não corresponde à placa KiCad: posição diferente no pad {pad['name']}")
+            raise ValueError(f"DSN mismatch. Pad {pad['name']} has a different position on the KiCad board")
         matched = [i for i in matched if native[i]["net"] == pad["net"]]
         if not matched:
-            raise ValueError(f"O DSN não corresponde à placa KiCad: rede diferente no pad {pad['name']}")
+            raise ValueError(f"DSN mismatch. Pad {pad['name']} belongs to a different net on the KiCad board")
         remaining.remove(matched[0])
     if remaining:
         pad = native[min(remaining)]
-        raise ValueError(f"A placa KiCad contém pad ausente no DSN: {pad['ref']}-{pad['pin']}")
+        raise ValueError(f"KiCad pad {pad['ref']}-{pad['pin']} is missing from the DSN")
     positions = {fp.GetReference(): fp for fp in board.GetFootprints()}
     for component in expected.get("components", []):
         footprint = positions.get(component["ref"])
         if footprint is None:
-            raise ValueError(f"Componente ausente na placa KiCad: {component['ref']}")
+            raise ValueError(f"Component {component['ref']} is missing from the KiCad board")
         x, y = component["position"]
         if math.dist(point(footprint.GetPosition()), [pcbnew.FromMM(x), pcbnew.FromMM(-y)]) > 2000:
-            raise ValueError(f"Posição do componente mudou desde o DSN: {component['ref']}")
+            raise ValueError(f"Component {component['ref']} moved after DSN export")
         # Rotation/side are compared between two DSNs by the caller. Their
         # backside convention differs from pcbnew's footprint-local angle.
 
@@ -108,10 +108,10 @@ def add_zones(board, payload):
     added = []
     for region in payload["regions"]:
         if region["layer"] not in layers:
-            raise ValueError(f"Camada não encontrada na placa KiCad: {region['layer']}")
+            raise ValueError(f"Layer {region['layer']} is missing from the KiCad board")
         net = board.FindNet(region["net"])
         if net is None or net.GetNetCode() <= 0:
-            raise ValueError(f"Rede não encontrada na placa KiCad: {region['net']}")
+            raise ValueError(f"Net {region['net']} is missing from the KiCad board")
         zone = pcbnew.ZONE(board)
         zone.SetLayer(layers[region["layer"]])
         zone.SetNet(net)
@@ -138,7 +138,7 @@ def verify_snapshot(board, original):
     current = snapshot(board, [row["uuid"] for row in original["fixed"]])
     for key in ("pads", "footprints", "fixed"):
         if current[key] != original[key]:
-            raise ValueError(f"A importação nativa alterou geometria protegida: {key}")
+            raise ValueError(f"Native import changed protected geometry in {key}")
 
 
 def policy_issues(board, policies):
@@ -219,14 +219,14 @@ def native_connectivity(board, expected):
                    and pad.GetNetname() == row["net"]
                    and math.dist(point(pad.GetPosition()), [pcbnew.FromMM(x), pcbnew.FromMM(-y)]) <= 2000]
         if len(matches) != 1:
-            raise ValueError(f"Identidade nativa ambígua para o terminal {row['name']}")
+            raise ValueError(f"Ambiguous native identifier for terminal {row['name']}")
         pad = matches[0]
         uuid = pad.m_Uuid.AsString()
         unused.pop(uuid)
         if row["net"]:
             terminals[uuid] = dict(id=row["pad_id"], uuid=uuid, net=row["net"], name=row["name"])
     if not board.BuildConnectivity():
-        raise ValueError("KiCad não construiu o grafo de conectividade da placa preenchida")
+        raise ValueError("KiCad could not build the connectivity graph for the filled board")
     connectivity = board.GetConnectivity()
     objects = {pad.m_Uuid.AsString(): pad for pad in pads}
     remaining, groups = set(terminals), []
@@ -237,9 +237,9 @@ def native_connectivity(board, expected):
         connected.add(seed)  # Native singletons must remain in the denominator.
         members = connected & terminals.keys()
         if any(terminals[uuid]["net"] != terminals[seed]["net"] for uuid in members):
-            raise ValueError("O grafo nativo uniu terminais de redes diferentes")
+            raise ValueError("The native connectivity graph joined terminals on different nets")
         if not members <= remaining:
-            raise ValueError("O grafo nativo retornou partições de terminais sobrepostas")
+            raise ValueError("The native connectivity graph returned overlapping terminal groups")
         remaining.difference_update(members)
         groups.append(dict(net=terminals[seed]["net"], terminals=sorted(terminals[uuid]["id"] for uuid in members)))
     return dict(method="KiCad CONNECTIVITY_DATA.GetConnectedItems(PAD), filled native CN clusters",
@@ -251,10 +251,10 @@ def native_connectivity(board, expected):
 def main(payload):
     board = pcbnew.LoadBoard(payload["board"])
     if board is None:
-        raise ValueError("Não foi possível abrir a cópia da placa no KiCad")
+        raise ValueError("Could not open the board copy in KiCad")
     if payload["action"] == "preflight":
         if not pcbnew.ExportSpecctraDSN(board, payload["dsn"]):
-            raise ValueError("KiCad não exportou o DSN de conferência da cópia")
+            raise ValueError("KiCad could not export the board copy to DSN for verification")
         return dict(version=pcbnew.GetBuildVersion())
     if payload["action"] == "import":
         check_input(board, payload["expected"])
@@ -263,7 +263,7 @@ def main(payload):
             if track.m_Uuid.AsString() in payload.get("protected_ids", []):
                 track.SetLocked(True)
         if not pcbnew.ImportSpecctraSES(board, payload["ses"]):
-            raise ValueError("KiCad recusou a importação do SES")
+            raise ValueError("KiCad rejected the SES import")
         old_lock = {row["uuid"]: row["locked"] for row in original["fixed"]}
         for track in board.GetTracks():
             if track.m_Uuid.AsString() in old_lock:
@@ -276,7 +276,7 @@ def main(payload):
         added = add_zones(board, payload)
         verify_snapshot(board, original)
         if not pcbnew.SaveBoard(payload["board"], board):
-            raise ValueError("KiCad não salvou a cópia importada")
+            raise ValueError("KiCad could not save the imported copy")
         reloaded = pcbnew.LoadBoard(payload["board"])
         verify_snapshot(reloaded, original)
         return dict(version=pcbnew.GetBuildVersion(), snapshot=original, added_zones=added,
@@ -295,7 +295,7 @@ def main(payload):
         return result
     if payload["action"] == "connectivity":
         return dict(version=pcbnew.GetBuildVersion(), native_connectivity=native_connectivity(board, payload["expected"]))
-    raise ValueError("Operação nativa desconhecida")
+    raise ValueError("Unknown native operation")
 
 
 if __name__ == "__main__":

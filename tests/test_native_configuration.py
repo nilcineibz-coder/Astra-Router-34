@@ -84,7 +84,7 @@ def test_hard_policy_restricts_planes_but_track_block_and_preferences_do_not():
     b = board()
     for mode in ("exclusive", "forbidden"):
         apply_policies(b, [dict(layer="B.Cu", mode=mode, nets=["VCC" if mode == "exclusive" else "GND"])])
-        with pytest.raises(ValueError, match="política"):
+        with pytest.raises(ValueError, match="policy"):
             resolve_regions(b, [region()])
     for mode, nets in (("blocked", []), ("preferred", ["VCC"])):
         apply_policies(b, [dict(layer="B.Cu", mode=mode, nets=nets)])
@@ -109,7 +109,7 @@ def test_native_plane_validation_default_roundtrip_and_boolean_validation(tmp_pa
     assert Settings.load(str(path)).native_plane_validation is False
     Settings(native_plane_validation=True).save(str(path))
     assert Settings.load(str(path)).native_plane_validation is True
-    with pytest.raises(ValueError, match="verdadeiro ou falso"):
+    with pytest.raises(ValueError, match="true or false"):
         Settings(native_plane_validation=1).validate()
 
 
@@ -117,7 +117,7 @@ def test_settings_application_checks_region_policy_for_non_gui_callers():
     design = Design("test", board(), net_ids={"GND": 0, "VCC": 1})
     settings = Settings(fabrication_profile="original", native_regions=[region()],
                         layer_policies=[dict(layer="B.Cu", mode="exclusive", nets=["VCC"])])
-    with pytest.raises(ValueError, match="política"):
+    with pytest.raises(ValueError, match="policy"):
         settings.apply_rules(design)
 
 
@@ -151,7 +151,7 @@ def test_native_tab_edits_exact_names_and_preserves_numeric_precision(app):
     editor = SettingsDialog(chosen, "unused", embedded=True)
     editor.set_context(chosen, "unused", design=design)
     tabs = editor.findChild(QTabWidget)
-    assert "Planos de cobre" in [tabs.tabText(i) for i in range(tabs.count())]
+    assert "Copper planes" in [tabs.tabText(i) for i in range(tabs.count())]
     assert editor.settings() == chosen and editor.validate_configuration()
     native = editor.native_editor
     native._rows[0]["bounds"][0].setText("3,5")
@@ -172,16 +172,16 @@ def test_native_validation_checkbox_and_linked_source_feedback(app, tmp_path):
     editor = SettingsDialog(chosen, "unused", embedded=True)
     control = editor.findChild(QCheckBox, "native_plane_validation")
     assert control.isChecked() and control.isEnabled()
-    assert "tempo da fase" in control.toolTip()
-    assert "Sem origem" in editor.native_status.text()
+    assert "time from that phase" in control.toolTip()
+    assert "No KiCad source" in editor.native_status.text()
     source = tmp_path / "original.kicad_pcb"
     source.write_text("source")
     design = Design("test", board(), net_ids={"GND": 0, "VCC": 1})
     design.board.native_fill_status = dict(source_path=str(source), source_sha256="bound")
     editor.set_context(chosen, "unused", design=design)
-    assert "Origem KiCad vinculada" in editor.native_status.text()
+    assert "KiCad source linked" in editor.native_status.text()
     control.setChecked(False)
-    assert not editor.settings().native_plane_validation and "não contam" in editor.native_status.text()
+    assert not editor.settings().native_plane_validation and "do not count" in editor.native_status.text()
     editor.writers["execution_mode"]("legacy")
     assert not control.isEnabled()
     editor.writers["execution_mode"]("phased")
@@ -265,7 +265,7 @@ def test_native_export_runs_in_background_with_routed_configuration_snapshot(app
         drain(app, window)
     assert window.native_report["accepted"] and window.configuration.isEnabled()
     assert window.act_native.isEnabled() and not window.act_stop.isEnabled()
-    assert "concluídas" in window.phase_label.text()
+    assert "All connections are complete" in window.phase_label.text()
 
 
 @pytest.mark.parametrize("outcome", ["error", "review"])
@@ -279,7 +279,7 @@ def test_native_export_failure_or_review_restores_controls(app, window, monkeypa
     assert window.export_native(str(tmp_path / "copy"))
     drain(app, window)
     assert window.configuration.isEnabled() and window.act_native.isEnabled() and not window.act_stop.isEnabled()
-    assert ("Falha" if outcome == "error" else "revisão necessária") in window.phase_label.text()
+    assert ("failed" if outcome == "error" else "Review required") in window.phase_label.text()
 
 
 def test_stop_cancels_native_worker_and_close_waits_for_cleanup(app, window, monkeypatch, tmp_path):
@@ -337,8 +337,8 @@ def test_proven_export_uses_snapshot_without_source_or_new_refill(app, window, m
     drain(app, window)
     assert received["proof"] == proof and received["thread"] != ui_thread
     assert window.native_report["exact_validated_bytes"]
-    assert "sem novo preenchimento" in window.log.toPlainText()
-    assert "próxima execução" in window.log.toPlainText()
+    assert "No additional plane fill" in window.log.toPlainText()
+    assert "next run" in window.log.toPlainText()
 
 
 @pytest.mark.parametrize("change", ["geometry", "settings", "want"])
@@ -356,7 +356,7 @@ def test_proven_export_rejects_mismatch_without_silent_refill(app, window, monke
     monkeypatch.setattr(native_kicad, "export_native", lambda *a, **k: pytest.fail("mismatch silently refilled"))
     assert window.export_native(str(tmp_path / "stale"))
     drain(app, window)
-    assert window.native_report is None and "Execute novamente" in window.log.toPlainText()
+    assert window.native_report is None and "Run routing again" in window.log.toPlainText()
 
 
 def test_proven_publication_preserves_async_cancellation(app, window, monkeypatch, tmp_path):
@@ -372,7 +372,7 @@ def test_proven_publication_preserves_async_cancellation(app, window, monkeypatc
     assert window.export_native(str(tmp_path / "cancelled-proof")) and entered.wait(1)
     window.stop()
     drain(app, window)
-    assert "cancelada" in window.phase_label.text() and window.act_native.isEnabled()
+    assert "canceled" in window.phase_label.text() and window.act_native.isEnabled()
 
 
 def test_native_source_prefers_imported_bound_path(window, tmp_path):
@@ -392,6 +392,6 @@ def test_required_missing_native_checkpoint_blocks_all_export_work(window, monke
     monkeypatch.setattr(threading.Thread, "start", lambda self: pytest.fail("export thread started without checkpoint"))
     assert not window.export_native(str(tmp_path / "missing-checkpoint"))
     assert window.native_job is None
-    assert "não produziu checkpoint nativo validado" in window.log.toPlainText()
-    assert "roteie novamente" in window.log.toPlainText()
+    assert "did not produce a validated native checkpoint" in window.log.toPlainText()
+    assert "run routing again" in window.log.toPlainText()
     assert not (tmp_path / "missing-checkpoint").exists()

@@ -30,7 +30,7 @@ def arc(a, b, angle):
         return [a]
     theta = math.radians(angle)
     if not 0 < abs(theta) < 2*math.pi:
-        raise ValueError("Arco nativo com ângulo incompatível.")
+        raise ValueError("Unsupported angle in a native arc.")
     x,y = a
     dx,dy = b[0]-x,b[1]-y
     k = .5/math.tan(theta/2)
@@ -66,7 +66,7 @@ def path_points(path):
             i += 4
         else:
             if isinstance(path[i],str):
-                raise ValueError(f"Comando de geometria sem suporte: {path[i]}")
+                raise ValueError(f"Unsupported geometry command: {path[i]}")
             pts.append((path[i],path[i+1]))
             i += 2
     return pts
@@ -94,7 +94,7 @@ def pad_shape(spec):
             return box(-w/2,-h/2,w/2,h/2)
         core = LineString([(-w/2+r,-h/2+r),(w/2-r,h/2-r)]) if 2*r==min(w,h) else box(-w/2+r,-h/2+r,w/2-r,h/2-r)
         return core.buffer(r,quad_segs=32)
-    raise ValueError(f"Formato de pad sem suporte: {kind}")
+    raise ValueError(f"Unsupported pad shape: {kind}")
 
 
 def entries(rows, tag):
@@ -116,12 +116,12 @@ def rules_for(rows, net_ids):
         if (kind,name) not in definitions:
             if optional:
                 return {}
-            raise ValueError(f"Regra nativa {kind} não resolvida: {name}")
+            raise ValueError(f"Unresolved native {kind} rule: {name}")
         return definitions[kind,name]
     def width(net):
         values = {round(float(v["stroDef"])*MIL,9) for v in chosen("TRACK",net)["track"]["content"]}
         if len(values)!=1 or min(values)<=0:
-            raise ValueError(f"Largura variável por camada sem suporte: {net}")
+            raise ValueError(f"Variable trace widths by layer are unsupported for net {net}")
         return values.pop()
     clear = edge = hole = reserved = drill_gap = 0.
     for net in ["",*net_ids]:
@@ -132,7 +132,7 @@ def rules_for(rows, net_ids):
                 continue
             matrix = layer["content"]
             if len(matrix) != 13 or any(len(row) != i+1 for i,row in enumerate(matrix[:11])) or any(len(row)<11 for row in matrix[11:]):
-                raise ValueError("Matriz de afastamentos EasyEDA não reconhecida.")
+                raise ValueError("Unrecognized EasyEDA clearance matrix.")
             # EasyEDA 3: track=0, via=5, pour=7, slot=8, outline=11, hole=12.
             # Only tracks and vias are added by this router. Distances between
             # two existing objects must not inflate the pitch of every track.
@@ -142,7 +142,7 @@ def rules_for(rows, net_ids):
                 hole=max(hole,matrix[12][new]*MIL)
                 reserved=max(reserved,matrix[7][new]*MIL,matrix[8][new]*MIL)
     if clear <= 0:
-        raise ValueError("Regra de afastamento sem valor utilizável.")
+        raise ValueError("The clearance rule has no usable value.")
     via = chosen("RADIUS")
     rules = Rules(width(""),clear,edge_clearance=edge,via_diameter=2*via["defRadius"]*MIL,
                   via_drill=2*via["defInner"]*MIL,net_width={i:width(net) for net,i in net_ids.items()},
@@ -185,16 +185,16 @@ def cached_fill(cache, boundary, version):
 
 def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
     if easyeda_planos not in ("redes", "obstaculos"):
-        raise ValueError("Modo de planos EasyEDA desconhecido.")
+        raise ValueError("Unknown EasyEDA plane mode.")
     if redo:
-        raise ValueError("O cobre importado é preservado. Remova no CAD os trechos a refazer.")
+        raise ValueError("The imported copper is preserved. Remove sections to reroute in CAD.")
     outline = None
     for _,v in entries(rows,"POLY"):
         if v.get("polyType")=="BOARD_OUTLINE":
             g = ring(v["path"])
             outline = g if outline is None else outline.symmetric_difference(g)
     if outline is None or outline.geom_type!="Polygon" or outline.is_empty:
-        raise ValueError("Contorno nativo ausente ou composto por placas separadas.")
+        raise ValueError("The native board outline is missing or contains separate boards.")
     xmin,ymin,_,_ = outline.bounds
     def world(shape):
         return affinity.affine_transform(shape,[MIL,0,0,MIL,-xmin*MIL,-ymin*MIL])
@@ -205,7 +205,7 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
     stack = {json.loads(k)[1]:v["zIndex"] for k,v in entries(rows,"LAYER_PHYS")}
     inner = set(layer_ids) - {top, bottom}
     if any(n not in stack for n in inner):
-        raise ValueError("Camada interna ativa sem posição na pilha EasyEDA.")
+        raise ValueError("An active internal layer has no position in the EasyEDA stackup.")
     physical = [top, *sorted(inner, key=lambda n: (stack[n], n)), bottom]
     names = ["TopLayer", *(f"Inner{i}" for i in range(1, len(physical) - 1)), "BottomLayer"]
     indices = {n:i for i,n in enumerate(physical)}
@@ -241,12 +241,12 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
             return net_ids[name]
         matches = names_by_key[name.strip().casefold()]
         if len(matches) == 1:
-            warn(f"Rede {name!r} interpretada como {matches[0]!r}.")
+            warn(f"Net {name!r} interpreted as {matches[0]!r}.")
             return net_ids[matches[0]]
         if pour is not None:
-            warn(f"POUR {pour}: rede {name!r} sem correspondência única; cobre reservado.")
+            warn(f"POUR {pour}: no unique match for net {name!r}. Copper reserved.")
             return -1
-        raise ValueError(f"Rede sem declaração única: {name}")
+        raise ValueError(f"Net without a unique declaration: {name}")
     def layers(layer,back=False):
         if back and layer in (top, bottom):
             layer = bottom if layer == top else top
@@ -260,11 +260,11 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
         return world(geom)
     def add_pad(pid,v,owner="",comp=None,part=None):
         if v.get("specialPad"):
-            raise ValueError("Pad com cobre específico por camada sem suporte.")
+            raise ValueError("Pads with layer-specific copper are unsupported.")
         shape=affinity.rotate(pad_shape(v["defaultPad"]),v["padAngle"],origin=(0,0))
         shape=placed(affinity.translate(shape,v["centerX"],v["centerY"]),comp)
         if shape.geom_type!="Polygon" or shape.is_empty:
-            raise ValueError(f"Pad com geometria incompatível: {owner}/{pid}")
+            raise ValueError(f"Incompatible pad geometry: {owner}/{pid}")
         num=str(v["num"])
         seen_pads.add((owner,num,pid))
         name=bindings.get((owner,num,pid),v.get("netName",""))
@@ -309,7 +309,7 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
                 geometry = cached_fill(cached, boundary, version)
                 if geometry is None:
                     if cached and cached.get("pourFill"):
-                        warn(f"POUR {k}: cache incompatível com o contorno; contorno reservado.")
+                        warn(f"POUR {k}: the cached fill does not match the outline. Outline reserved.")
                     counts["reservas"]+=1
                     geometry=boundary
                 # Reserve the actual copper, without inferring any terminal connections.
@@ -336,7 +336,7 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
                     block, via, pour, known, width = region_policy(v.get("regionType") or "",bans,
                         layer_ids[physical[at]]=="PLANE",limits)
                     if not known:
-                        warn(f"REGION {k} sem regra resolvida. Área protegida para trilhas, vias e planos.")
+                        warn(f"REGION {k} has no resolved rule. Protected against traces, vias and plane fills.")
                     if via and not any(area is zone for area in board.no_via):
                         board.no_via.append(zone)
                     if pour:
@@ -363,19 +363,19 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
                 try:
                     geom = region(v["path"]).buffer(max(v.get("strokeWidth", 0), v.get("width", 0)) / 2)
                     if geom.is_empty:
-                        raise ValueError("geometria vazia")
+                        raise ValueError("empty geometry")
                 except (ValueError, KeyError, IndexError, TypeError):
                     # Without reliable extents we cannot allow routing on this layer.
                     geom = None
                 n = -1
-                warn(f"{tag} {k} em cobre reservado " +
-                     ("pela geometria." if geom is not None else "em toda a camada; dimensões indisponíveis."))
+                warn(f"{tag} {k}: reserved copper " +
+                     ("according to geometry." if geom is not None else "across the entire layer because dimensions are unavailable."))
             else:
                 continue
             g=world(outline) if geom is None else placed(geom,comp)
             for polygon in getattr(g,"geoms",[g]):
                 if polygon.geom_type!="Polygon" or polygon.is_empty:
-                    raise ValueError(f"Geometria nativa incompatível: {tag} {k}")
+                    raise ValueError(f"Incompatible native geometry: {tag} {k}")
                 board.obstacles.append(Obstacle(polygon,n,on,copper=(tag in ("FILL", "STRING", "POLY") and n<0)))
                 if comp is None and tag in ("LINE","ARC","STRING","POLY"):
                     board.obstacles[-1].native_id = k
@@ -384,7 +384,7 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
         a={**comp.get("attrs",{}),**attrs[owner]}
         fp=docs.get(a.get("Footprint"))
         if fp is None:
-            raise ValueError(f"Footprint ausente: {owner}")
+            raise ValueError(f"Missing footprint: {owner}")
         part=Component(a.get("Designator") or owner,comp.get("attrs",{}).get("Name",""),a["Footprint"],
                        "back" if comp["layerId"]==bottom else "front",(comp["x"]-xmin)*MIL,(comp["y"]-ymin)*MIL,comp["angle"])
         design.native_owners.append(owner)
@@ -395,12 +395,12 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
     for pid,v in entries(rows,"PAD"):
         add_pad(pid,v)
     if any(n and key not in seen_pads for key,n in bindings.items()):
-        raise ValueError("A placa contém vínculos elétricos sem pad correspondente.")
+        raise ValueError("The board contains electrical connections without a matching pad.")
     add_artwork(rows)
     for k,v in entries(rows,"VIA"):
         partial = v.get("viaType", "NORMAL") != "NORMAL" or bool(v.get("unusedInnerLayers"))
         if partial:
-            warn(f"Via {k} com alcance parcial: reservada em toda a pilha.")
+            warn(f"Via {k} has a partial span. Reserved across the entire stackup.")
         g=world(Point(v["centerX"],v["centerY"]).buffer(v["viaDiameter"]/2,quad_segs=32))
         board.obstacles.append(Obstacle(g, -1 if partial else net_id(v.get("netName","")),
                                         via=True, copper=partial, clearance=max(rules.clearance,rules.electrical_hole_clearance-(v["viaDiameter"]-v["holeDiameter"])*MIL/2)))
@@ -413,22 +413,22 @@ def make_design(title, rows, docs, redo=False, *, easyeda_planos="redes"):
             for j, (other, at, foreign) in enumerate(board.pours[:i]):
                 order, other_key = board.pour_order[j]
                 if net != other and layer == at and priority == order and shape.intersection(foreign).area > 0:
-                    warn(f"POUR {key} e {other_key}: prioridades iguais; sobreposição sem crédito.")
+                    warn(f"POUR {key} and {other_key} have equal priority. Overlap excluded from connectivity.")
         # EasyEDA class widths can have more than three decimals in mil.
         # Keep at least sub-micron tolerance on the SES used for validation.
         design.resolution = 100_000
         pad_counts = Counter(pad.net_id for pad in board.pads)
         board.plane_nets = {net for net, _, _ in board.pours if pad_counts[net] >= 2}
-    detail = ", ".join(f"{board.net_names[net]} em {names[layer]} ({count})"
+    detail = ", ".join(f"{board.net_names[net]} on {names[layer]} ({count})"
                        for (net, layer), count in sorted(known_pours.items()))
     design.native_pour_count = counts["POUR"]
     design.native_pour_cache_count = counts["cache"]
-    design.dropped_wiring=(f"EasyEDA nativo · {counts['LINE']+counts['ARC']} trilhas/arcos e {counts['VIA']} vias preservados. "
-                          f"{counts['refeitos']} trilhas/vias para refazer. {sum(known_pours.values())} contornos com rede "
-                          f"({len(board.plane_nets)} redes de plano): {detail or 'nenhum'}. "
-                          f"{counts['obstaculos']} planos como obstáculos ({counts['reservas']} pelo contorno). "
-                          f"{counts['cache']} com cache anterior. {counts['POUR']} planos para repour no CAD após exportar. "
-                          f"Afastamento conservador da matriz elétrica: {rules.clearance:.4f} mm.")
+    design.dropped_wiring=(f"Native EasyEDA · Preserved {counts['LINE']+counts['ARC']} traces/arcs and {counts['VIA']} vias. "
+                          f"Traces/vias to reroute: {counts['refeitos']}. Outlines assigned to nets: {sum(known_pours.values())} "
+                          f"({len(board.plane_nets)} plane nets): {detail or 'none'}. "
+                          f"Planes treated as obstacles: {counts['obstaculos']} ({counts['reservas']} by outline). "
+                          f"Cached fills: {counts['cache']}. Planes to refill in CAD after export: {counts['POUR']}. "
+                          f"Conservative clearance from the electrical rules matrix: {rules.clearance:.4f} mm.")
     if warnings:
-        design.dropped_wiring += "\n" + "\n".join(f"Aviso EasyEDA: {message}" for message in warnings)
+        design.dropped_wiring += "\n" + "\n".join(f"EasyEDA warning: {message}" for message in warnings)
     return design

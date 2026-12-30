@@ -35,7 +35,7 @@ def win(tmp_path, monkeypatch, case):
 def test_toolbar_and_live_open_the_same_dialog_without_cli(win, monkeypatch):
     opened = []
     def absent():
-        raise view.LinkError("Sem serviço local")
+        raise view.LinkError("No local service")
     monkeypatch.setattr(view, "projects", absent)
     def check():
         dialog = win.openc_panel.dialog
@@ -47,7 +47,7 @@ def test_toolbar_and_live_open_the_same_dialog_without_cli(win, monkeypatch):
             wait(win.live_tab, lambda:win.live_tab._frame is not None)
         QTimer.singleShot(50, check)
         (win.openc_panel.manage_button.click if mode else win.act_mcp.trigger)()
-    assert opened == [("Sem serviço local",False,True)]*2
+    assert opened == [("No local service",False,True)]*2
     assert win.live_tab.sid == "local" and win.live_tab._frame["wires"]
 
 
@@ -75,10 +75,10 @@ def test_two_directories_pending_and_update(win, monkeypatch):
     assert d.apply.isEnabled() and not d.stop.isEnabled()
     d.folders.setCurrentIndex(1)
     assert d.watch_button.isEnabled() and not d.apply.isEnabled() and not d.stop.isEnabled()
-    assert "proposta" in d.status.text()
+    assert "proposal" in d.status.text()
     row["phase"]="base"
     d.reload()
-    assert d.apply.text()=="Atualizar placa" and d.apply.isEnabled() and d.stop.isEnabled()
+    assert d.apply.text()=="Update board" and d.apply.isEnabled() and d.stop.isEnabled()
     d.apply.click()
     assert d.result()==1 and not win._editing and win.openc_panel.sid=="live2"
     assert win.main_tabs.currentWidget() is win.live_tab

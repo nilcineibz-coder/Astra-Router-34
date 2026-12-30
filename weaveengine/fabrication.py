@@ -10,15 +10,15 @@ from dataclasses import asdict, dataclass
 CAPABILITIES = "https://jlcpcb.com/capabilities/pcb-capabilities"
 MASK_GUIDE = "https://jlcpcb.com/blog/tssop-package-guide"
 REVISION = "jlcpcb-fr4-2026-12-06"
-COLORS = {"green": "Verde", "red": "Vermelha", "yellow": "Amarela", "blue": "Azul",
-          "purple": "Roxa", "black": "Preta", "white": "Branca"}
-GRADES = {"good": "Bom", "reasonable": "Razoável", "bad": "Ruim"}
-RULE_LABELS = {"trace_width": "Largura das trilhas", "clearance": "Afastamento do cobre",
-               "via_diameter": "Diâmetro das vias", "via_drill": "Furo das vias", "edge_clearance": "Cobre até a borda"}
+COLORS = {"green": "Green", "red": "Red", "yellow": "Yellow", "blue": "Blue",
+          "purple": "Purple", "black": "Black", "white": "White"}
+GRADES = {"good": "Good", "reasonable": "Fair", "bad": "Poor"}
+RULE_LABELS = {"trace_width": "Trace width", "clearance": "Copper clearance",
+               "via_diameter": "Via diameter", "via_drill": "Via drill", "edge_clearance": "Copper to edge"}
 
 
 def describe_change(change):
-    previous = "não informado" if change["original_mm"] is None else f"{change['original_mm']:g}"
+    previous = "unspecified" if change["original_mm"] is None else f"{change['original_mm']:g}"
     return f"{change['label']}: {previous} → {change['effective_mm']:g} mm"
 
 
@@ -44,7 +44,7 @@ def limits(settings, layers, *, recommended=False):
     if not 1 <= layers <= 32:
         raise ValueError("O perfil JLCPCB exige entre 1 e 32 camadas de cobre.")
     if settings.copper_weight not in ("1oz", "2oz") or settings.solder_mask_color not in COLORS:
-        raise ValueError("Cobre ou cor de máscara fora do perfil JLCPCB implementado.")
+        raise ValueError("Copper weight or mask color outside the supported JLCPCB profile.")
     heavy = settings.copper_weight == "2oz"
     width = (.16 if layers <= 2 else .15) if heavy else (.10 if layers <= 2 else .09)
     # Pad-to-trace remains >= .10 even on multilayer; the engine currently has
@@ -71,7 +71,7 @@ def classify(value, minimum, target):
 def _item(name, value, floor, target, source=CAPABILITIES):
     return {"item": name, "measured_mm": value, "minimum_mm": floor, "target_mm": target,
             "grade": classify(value, floor, target), "minimum_source": CAPABILITIES,
-            "target_source": source if source == MASK_GUIDE else "Alvo conservador do projeto WeaveEngine"}
+            "target_source": source if source == MASK_GUIDE else "Conservative WeaveEngine target"}
 
 
 def report(design, settings, measured=None):
@@ -81,32 +81,32 @@ def report(design, settings, measured=None):
     floor, target = limits(settings, count), limits(settings, count, recommended=True)
     items = []
     widths = [rules.drawn(n) for n in board.net_names] or [rules.trace_width]
-    items.append(_item("Largura mínima configurada", min(widths), max(floor.trace_width, rules.electrical_min_width),
+    items.append(_item("Configured minimum width", min(widths), max(floor.trace_width, rules.electrical_min_width),
                        max(target.trace_width, rules.electrical_min_width)))
     if rules.electrical_min_width > floor.trace_width:
-        items[-1]["minimum_source"] = "Mínimo elétrico importado (mais restritivo que o limite de fabricação)"
-    items.append(_item("Afastamento configurado", rules.clearance - rules.margin, floor.clearance, target.clearance))
+        items[-1]["minimum_source"] = "Imported electrical minimum (stricter than the fabrication limit)"
+    items.append(_item("Configured clearance", rules.clearance - rules.margin, floor.clearance, target.clearance))
     edge = rules.clearance if rules.edge_clearance is None else rules.edge_clearance
-    items.append(_item("Cobre até a borda configurado", edge - rules.margin, floor.edge_clearance, target.edge_clearance))
-    items.append(_item("Furo das vias configurado", rules.via_drill, floor.via_drill, target.via_drill))
-    items.append(_item("Anel das vias configurado", (rules.via_diameter - rules.via_drill) / 2,
+    items.append(_item("Configured copper-to-edge clearance", edge - rules.margin, floor.edge_clearance, target.edge_clearance))
+    items.append(_item("Configured via drill", rules.via_drill, floor.via_drill, target.via_drill))
+    items.append(_item("Configured via annular ring", (rules.via_diameter - rules.via_drill) / 2,
                        floor.via_annulus, target.via_annulus))
-    pending = ["Gerbers finais, furos de pads, empilhamento, impedância, serigrafia e regras especiais não certificados.",
-               "A cor da máscara deve ser repetida no pedido de fabricação; o formato SES não a transporta."]
+    pending = ["Final Gerbers, pad drills, stackup, impedance, silkscreen and special rules require separate checks.",
+               "Specify the mask color when ordering fabrication. SES does not store it."]
     if measured is not None:
         for title, metric, low, high in (
-            ("Trilha a trilha no SES", "track_to_track", floor.clearance, target.clearance),
-            ("Trilha a pad no SES", "track_to_pad", floor.clearance, target.clearance),
-            ("Via a cobre no SES", "via_to_copper", floor.clearance, target.clearance),
-            ("Trilha a borda no SES", "track_to_edge", floor.edge_clearance, target.edge_clearance),
-            ("Via a borda no SES", "via_to_edge", floor.edge_clearance, target.edge_clearance)):
+            ("SES trace to trace", "track_to_track", floor.clearance, target.clearance),
+            ("SES trace to pad", "track_to_pad", floor.clearance, target.clearance),
+            ("SES via to copper", "via_to_copper", floor.clearance, target.clearance),
+            ("SES trace to edge", "track_to_edge", floor.edge_clearance, target.edge_clearance),
+            ("SES via to edge", "via_to_edge", floor.edge_clearance, target.edge_clearance)):
             value = getattr(measured, metric)
             if value != math.inf:
                 items.append(dict(_item(title, value, low, high), origin="generated",
                                   locations=getattr(measured, "locations", {}).get(metric, [])))
         actual_widths = [w for values in measured.widths.values() for w in values]
         if actual_widths:
-            items.append(dict(_item("Largura mínima no SES", min(actual_widths), floor.trace_width, target.trace_width),
+            items.append(dict(_item("SES minimum width", min(actual_widths), floor.trace_width, target.trace_width),
                               origin="generated", locations=getattr(measured, "locations", {}).get("width", [])))
     else:
         pending.append("Geometria das trilhas: verificar o SES exportado.")
@@ -133,7 +133,7 @@ def report(design, settings, measured=None):
                                           at=[pad.centre, other.centre], measured_mm=gap,
                                           grade=classify(gap, minimum, recommended)))
         if nearest != math.inf:
-            items.append(dict(_item("Cobre entre pads SMD de redes distintas", nearest, minimum, recommended),
+            items.append(dict(_item("Copper between SMD pads on different nets", nearest, minimum, recommended),
                               origin="original", locations=locations))
     # Imported openings are checked separately from copper pad spacing. A
     # copper gap is NOT a mask bridge when the apertures have an expansion.
@@ -148,11 +148,11 @@ def report(design, settings, measured=None):
                     continue
                 smallest = min(smallest, shape.distance(openings[j][0]))
         if smallest != math.inf:
-            items.append(dict(_item("Ponte entre aberturas de máscara importadas", smallest, floor.mask_bridge, target.mask_bridge), origin="original"))
-    pending.append("Máscara: cobertura parcial das aberturas importadas; conferir Gerbers no JLCDFM.")
+            items.append(dict(_item("Web between imported mask openings", smallest, floor.mask_bridge, target.mask_bridge), origin="original"))
+    pending.append("Only some imported mask openings are checked. Review Gerbers in JLCDFM.")
     if board.native_fill_status or board.native_fills:
-        pending.append("Planos importados: preenchimento em cache não usado como prova de conexão; "
-                       "recalcular e verificar a cópia nativa no KiCad.")
+        pending.append("Cached plane fills cannot prove connectivity. Please "
+                       "refill and check the native copy in KiCad.")
     # Colour-specific published values refer to spacing BETWEEN PADS intended
     # to retain a mask dam; do not silently apply them as copper clearances.
     pads = [p for p in board.pads if not p.is_via and p.mask_layers]
@@ -167,7 +167,7 @@ def report(design, settings, measured=None):
                     continue
                 nearest = min(nearest, pad.shape.distance(other.shape))
         if nearest != math.inf:
-            items.append(dict(_item("Espaço entre pads para manter ponte de máscara", nearest,
+            items.append(dict(_item("Pad gap to preserve a solder mask web", nearest,
                                     floor.mask_pad_gap, target.mask_pad_gap, MASK_GUIDE), origin="original"))
     worst = max((x["grade"] for x in items), key={"good": 0, "reasonable": 1, "bad": 2}.get)
     if measured is not None and not measured.ok:
@@ -179,7 +179,7 @@ def report(design, settings, measured=None):
                  "forbidden_nets": names(rule.forbidden_nets), "preferred_nets": names(rule.preferred_nets),
                  "preference_factor": rule.preference_factor}
                 for index, rule in sorted(board.layer_constraints.items())]
-    return {"profile": REVISION, "scope": "Verificação local parcial; não equivale à aprovação JLCDFM",
+    return {"profile": REVISION, "scope": "Partial local check. JLCDFM approval is separate.",
             "grade": worst, "label": GRADES[worst], "solder_mask_color": settings.solder_mask_color,
             "copper_weight": settings.copper_weight, "layers": count, "require_good": settings.require_good_dfm,
             "accepted_checked_items": worst == "good" or (worst == "reasonable" and not settings.require_good_dfm),
@@ -188,14 +188,14 @@ def report(design, settings, measured=None):
             "native_fills": {"cached_islands": len(board.native_fills), "used_for_connectivity": False,
                              "requires_native_validation": bool(board.native_fill_status or board.native_fills)},
             "minimums": asdict(floor), "targets": asdict(target),
-            "target_origin": "Alvos conservadores do WeaveEngine; não são limiares oficiais do JLCDFM",
+            "target_origin": "Conservative WeaveEngine targets. Official JLCDFM limits may differ.",
             "sources": [CAPABILITIES, MASK_GUIDE], "verified_on": "2026-12-06"}
 
 
 def apply_profile(design, settings, *, relaxed=False):
     """Apply general fabrication rules while retaining explicit class floors."""
     if relaxed and settings.require_good_dfm:
-        raise ValueError("O limite mínimo Bom está ativo; relaxamento não permitido.")
+        raise ValueError("The Good minimum is active. Relaxation is disabled.")
     board, rules = design.board, design.board.rules
     selected = limits(settings, len(board.layers) + len(board.unrouted), recommended=not relaxed)
     original = {n: getattr(rules, n) for n in ("trace_width", "clearance", "via_diameter", "via_drill", "edge_clearance")}
@@ -226,8 +226,8 @@ def apply_profile(design, settings, *, relaxed=False):
     changes = [{"rule": n, "label": RULE_LABELS[n], "original_mm": v, "effective_mm": getattr(rules, n)}
                for n, v in original.items() if v != getattr(rules, n)]
     design.fabrication = {"profile": REVISION, "relaxed": relaxed, "changes": changes}
-    return [f"DFM JLCPCB: máscara {COLORS[settings.solder_mask_color]}, {settings.copper_weight}; "
-            + ("limite Razoável permitido" if relaxed else "alvo Bom"),
+    return [f"JLCPCB DFM · mask {COLORS[settings.solder_mask_color]}, {settings.copper_weight}; "
+            + ("Fair limit allowed" if relaxed else "Good target"),
             *["  " + describe_change(c) for c in changes]]
 
 
@@ -306,7 +306,7 @@ def measure_result(design, result, path, settings, want, *, sources=None):
     try:
         ses_partitions = session_connectivity(checked, result, path)
         if ses_partitions != copper_connectivity(result):
-            measured.connectivity_errors.append("A conectividade do SES difere do cobre validado em memória.")
+            measured.connectivity_errors.append("SES connectivity differs from the validated copper in memory.")
             for kind, wire, part, net, layer, at in (sources or {}).get("collapsed", ()):
                 measured.issues.append(dict(rule="collapsed_trace", items=[dict(
                     kind=kind, id=wire, part=part, net=design.net_names.get(net, str(net)), layer=layer, at=at)]))
@@ -357,22 +357,22 @@ def measure_result(design, result, path, settings, want, *, sources=None):
                         continue
                     smallest = min(smallest, copper.distance(aperture))
             if smallest != math.inf:
-                dfm["items"].append(dict(_item("Máscara importada até trilha de outra rede", smallest, .09, .09), origin="generated"))
+                dfm["items"].append(dict(_item("Imported mask to trace on another net", smallest, .09, .09), origin="generated"))
         dfm["grade"] = max((x["grade"] for x in dfm["items"]), key={"good": 0, "reasonable": 1, "bad": 2}.get)
         problems = list(measured.additional_problems)
         if measured.wrong_width:
-            problems.append("Larguras abaixo das regras das redes: " + ", ".join(sorted(set(measured.wrong_width))))
+            problems.append("Widths below net rules: " + ", ".join(sorted(set(measured.wrong_width))))
         if measured.crossings:
-            problems.append(f"{measured.crossings} cruzamentos entre redes diferentes.")
+            problems.append(f"{measured.crossings} crossings between different nets.")
         if measured.vias_in_keepout or measured.track_to_keepout < -1.1e-3:
-            problems.append("Cobre em área proibida.")
+            problems.append("Copper in keepout.")
         if result.violations:
-            problems.append(f"O motor ainda reporta {len(result.violations)} violações geométricas.")
+            problems.append(f"The engine still reports {len(result.violations)} geometry violations.")
         dfm["problems"] = problems
         if not measured.ok or result.violations:
             dfm["grade"] = "bad"
         dfm["advisory"] = checked.board.native_easyeda
-        dfm["label"] = ("Abaixo de Razoável" if dfm["advisory"] and dfm["grade"] == "bad" else GRADES[dfm["grade"]])
+        dfm["label"] = ("Below Fair" if dfm["advisory"] and dfm["grade"] == "bad" else GRADES[dfm["grade"]])
         for entry in dfm["items"]:
             entry.setdefault("origin", "configuration")
         if dfm["advisory"]:
@@ -397,8 +397,8 @@ def measure_result(design, result, path, settings, want, *, sources=None):
         if proof is not None:
             dfm["native_checkpoint"] = dict(proof.summary(), matches_result=proof.matches_result(result))
             dfm["routing_complete_scope"] = "native_checkpoint"
-            dfm["routing_complete_note"] = ("A conclusão considera os planos da cópia KiCad validada. "
-                                             "O SES não contém esses planos; consulte ses_connectivity para sua conectividade sem planos.")
+            dfm["routing_complete_note"] = ("Completion includes planes in the validated KiCad copy. "
+                                             "SES omits those planes. See ses_connectivity for connectivity without planes.")
         else:
             dfm["routing_complete_scope"] = "ses_and_imported_fixed_copper"
         dfm["execution"] = result.stats.get("execution")
@@ -449,16 +449,16 @@ def export_checked(design, result, path, settings, want):
             write_ses(design, result, temporary, teardrops=settings.teardrops_in_ses)
             measured, dfm = measure_result(design, result, temporary, settings, want)
         if (dfm is None or result.board.native_easyeda) and (not measured.ok or result.violations):
-            problems = "; ".join(measured.additional_problems) or "violações das regras originais"
-            raise ValueError("Validação do SES reprovada: " + problems + ". O SES anterior foi preservado.")
+            problems = "; ".join(measured.additional_problems) or "violations of the original rules"
+            raise ValueError("SES validation failed: " + problems + ". The previous SES was preserved.")
         if dfm is not None:
             with open(temporary, "rb") as stream:
                 dfm["ses_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
             if not permits_result(result, measured, dfm):
                 rejected = destination + ".rejected.dfm.json"
                 write_json(rejected, dfm)
-                raise ValueError(f"DFM {dfm['label']}: fora da exigência selecionada. "
-                                 f"O SES anterior foi preservado. Detalhes: {rejected}")
+                raise ValueError(f"DFM {dfm['label']}: selected requirement not met. "
+                                 f"The previous SES was preserved. Details: {rejected}")
         os.replace(temporary, destination)
         if dfm is not None:
             write_json(destination + ".dfm.json", dfm)

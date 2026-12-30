@@ -132,7 +132,7 @@ def test_desktop_offer_is_local_and_reopenable(tmp_path, monkeypatch):
     host._editing = host.interactive = host._route_close_pending = False
     host.dsn_path, host._ses_checkpoint, host.say = source, snapshot, logs.append
     host.offer_mcp()
-    assert not host._editing and "disponível" in logs[0]
+    assert not host._editing and "available" in logs[0]
     key, = [b["board"] for b in ws.catalog()["boards"] if b["board"].startswith("Resultados MCP/")]
     assert Workspace(tmp_path).open(key)["overview"]["counts"]["traces"] == 1
     assert Path(source).read_bytes() == original

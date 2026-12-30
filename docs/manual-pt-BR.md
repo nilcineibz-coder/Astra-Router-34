@@ -62,6 +62,10 @@ Clique em **Salvar configuração do projeto**. O arquivo `.weaveengine.json` fi
 
 ### Modo completude
 
+A distribuição 41.1.0 está em inglês. Consulte o [manual em inglês](manual-en.md) para os nomes atuais dos controles. Este guia conserva os nomes em português da versão anterior.
+
+A recuperação também aceita projetos DSN compatíveis. Ela confere o arquivo de origem e suas regras, exclui redes declaradas como planos e mantém o afinamento local desativado. Use **Export SES…** e confira a sessão no editor original após preencher os planos. O controle manual de trilhas continua exclusivo dos projetos nativos EasyEDA Pro.
+
 Em **Configuração do roteamento → Metas e fases → Modo completude**, escolha como o Astra deve reagir quando o número de ligações validadas parar de crescer.
 
 - **Mediante solicitação** é o padrão. O Astra pergunta antes de trocar de modo. A busca continua enquanto houver estratégias. Se entrar uma ligação nova, a solicitação antiga perde a validade. Recusar ou fechar o aviso dispensa novas perguntas nessa execução. Se as estratégias se esgotarem e o intervalo de estagnação já tiver passado, o Astra aguarda a resposta por até 60 segundos, dentro do tempo restante da busca.

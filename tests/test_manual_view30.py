@@ -161,7 +161,7 @@ def test_hidden_guides_and_layer_rules_do_not_change_start_permissions(dialog):
     dialog.board.layer_constraints[0] = LayerConstraint(allowed_nets=frozenset({1}))
     click(dialog, 4, 4)
     assert dialog.start is None and not dialog.selection
-    assert not dialog.delete_button.isEnabled() and "camada" in dialog.status.toolTip()
+    assert not dialog.delete_button.isEnabled() and "Layer" in dialog.status.toolTip()
     del dialog.board.layer_constraints[0]
     click(dialog, 4, 4)
     assert dialog.start == dialog.terminals[0].centre

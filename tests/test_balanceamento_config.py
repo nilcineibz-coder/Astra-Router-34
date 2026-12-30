@@ -32,7 +32,7 @@ def test_layer_balancing_defaults_persistence_and_validation(tmp_path):
     assert not settings.options().campo_congestionamento
     replace(settings, balanceamento_camadas=False).save(path)
     assert not Settings.load(path).options().balanceamento_camadas
-    with pytest.raises(ValueError, match="Balancear"):
+    with pytest.raises(ValueError, match="Balance layer usage"):
         replace(settings, balanceamento_camadas=1).validate()
 
 
@@ -65,11 +65,11 @@ def test_layer_balancing_resume_identity(tmp_path):
     disabled = replace(enabled, balanceamento_camadas=False)
     state = stamp_resume({}, None, source, enabled)
     assert state["resume_settings"]["balanceamento_camadas"]
-    with pytest.raises(ValueError, match="configurações"):
+    with pytest.raises(ValueError, match="settings"):
         verify_resume(source, disabled, state)
     del state["resume_settings"]["balanceamento_camadas"]
     verify_resume(source, disabled, state)
-    with pytest.raises(ValueError, match="configurações"):
+    with pytest.raises(ValueError, match="settings"):
         verify_resume(source, enabled, state)
 
     dsn = tmp_path / "board.dsn"

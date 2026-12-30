@@ -47,13 +47,13 @@ class Inspection:
 
 def _history(db, branch, head):
     if not re.fullmatch(r"[0-9a-fA-F]+", branch):
-        raise ValueError("Identificador de ramificação incompatível.")
+        raise ValueError("Incompatible branch ID.")
     rows = dict((uid, (parent, key)) for uid, parent, key in db.execute(
         f'SELECT uuid,parent,key FROM "project_history_{branch}"'))
     chain, seen = [], set()
     while head:
         if head in seen or head not in rows:
-            raise ValueError("Histórico incompleto ou circular.")
+            raise ValueError("The revision history is incomplete or circular.")
         seen.add(head)
         chain.append(head)
         head = rows[head][0]
@@ -66,13 +66,13 @@ def _history(db, branch, head):
             raw = AESGCM(bytes.fromhex(rows[revision][1])).decrypt(nonce, base64.b64decode(data, validate=True), None)
             yield gzip.decompress(raw).decode("utf-8")
         if not found:
-            raise ValueError("Dados ausentes para uma revisão do projeto.")
+            raise ValueError("Data is missing for a project revision.")
 
 
 def portable_member(archive):
     members = [name for name in archive.namelist() if Path(name).suffix.lower() == ".epru"]
     if len(members) != 1:
-        raise ValueError("O arquivo portátil deve conter um documento .epru.")
+        raise ValueError("The portable archive must contain an .epru document.")
     return members[0]
 
 
@@ -128,23 +128,23 @@ def read_project(path, *, routing_board=None, expected_revision=None, redo=False
                              "JOIN project_structures s ON s.branch_uuid=b.uuid AND s.project_uuid=p.uuid "
                              "ORDER BY s.ticket DESC LIMIT 1").fetchone()
             if not row or not row[1]:
-                raise ValueError("O projeto não contém revisão ativa legível.")
+                raise ValueError("No readable active revision in this project.")
             branch, head, structure = row
             boards = json.loads(structure).get("pcbs", {})
             docs, _ = _documents(_history(db, branch, head), routing_board)
     if not boards:
-        raise ValueError("Nenhuma placa na revisão ativa.")
+        raise ValueError("No board in the active revision.")
     if expected_revision is not None and expected_revision != head:
-        raise ValueError("A revisão ativa mudou. Reabra o projeto para rotear.")
+        raise ValueError("The active revision has changed. Reopen the project before routing.")
     if routing_board:
         if routing_board not in boards or routing_board not in docs:
-            raise ValueError("Placa ausente na revisão selecionada.")
+            raise ValueError("The selected revision does not contain this board.")
         from weaveengine.io.easyeda_routing import make_design
         return make_design(boards[routing_board]["title"], docs[routing_board], docs, redo=redo, easyeda_planos=easyeda_planos)
     output = []
     for uid, meta in boards.items():
         if uid not in docs:
-            raise ValueError(f"Documento da placa ausente: {meta['title']}")
+            raise ValueError(f"Missing board document: {meta['title']}")
         inspection = _inspect(meta["title"], docs[uid], docs)
         inspection.uid = uid
         output.append(inspection)
@@ -182,7 +182,7 @@ def _inspect(title, objects, docs):
         layer = v["layerId"]
         if back and layer in (top, bottom):
             layer = bottom if layer == top else top
-        result.pads.append(Terminal(key, owner, number, net, "Multicamada" if layer == 12 else layers.get(layer, str(layer)),
+        result.pads.append(Terminal(key, owner, number, net, "Multilayer" if layer == 12 else layers.get(layer, str(layer)),
                                     wx*MIL, wy*MIL, angle + (-1 if back else 1)*v.get("padAngle", 0),
                                     back, v["defaultPad"]))
 
@@ -196,7 +196,7 @@ def _inspect(title, objects, docs):
             footprint = docs.get(a.get("Footprint"))
             result.parts[key] = (a.get("Designator") or key, v["layerId"], v["angle"])
             if footprint is None:
-                result.issues.append(f"{result.parts[key][0]}: footprint ausente")
+                result.issues.append(f"{result.parts[key][0]}: missing footprint")
                 continue
             for (ft, pid), pad in footprint.items():
                 if ft == "PAD":
@@ -204,5 +204,5 @@ def _inspect(title, objects, docs):
     represented = {(p.owner,p.number,p.key) for p in result.pads}
     missing = sum(bool(net) and k not in represented for k, net in nets.items())
     if missing:
-        result.issues.append(f"{missing} vínculos elétricos sem pad correspondente")
+        result.issues.append(f"{missing} electrical connections without a matching pad")
     return result

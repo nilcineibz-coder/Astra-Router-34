@@ -141,6 +141,6 @@ def test_resume_identity(tmp_path):
     s.repulsao_mostrar=True
     verify_resume(p,s,state)
     s.repulsao_modelo03=False
-    with pytest.raises(ValueError,match="mudaram"):
+    with pytest.raises(ValueError,match="have changed"):
         verify_resume(p,s,state)
 

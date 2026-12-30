@@ -55,7 +55,7 @@ def test_via_and_draw_across_layers_and_safe_removal():
     assert checked[1].wire_layer == {1: 0, 2: 1}
     assert not case[1].vias and not case[1].polylines
     remove = dict(op="delete_via", pad_id=2)
-    with pytest.raises(ValueError, match="segmentos ligados"):
+    with pytest.raises(ValueError, match="segments attached"):
         run_edits(checked, [remove])
     clean, report = run_edits(checked, [dict(op="delete", wire=i, segment=0) for i in (1, 2)] + [remove])
     assert not clean[1].vias and not clean[1].polylines
@@ -101,7 +101,7 @@ def test_lock_is_idempotent_and_limits_propagation():
     assert checked[1].stats["manual_locks"] == [1]
     assert not report["actions"][1]["changed"]
     assert [v["wire"] for v in report["actions"][2]["movements"]] == [0]
-    with pytest.raises(ValueError, match="protegida"):
+    with pytest.raises(ValueError, match="Protected trace"):
         run_edits(checked, [dict(op="delete", wire=1, segment=0)])
     unlocked, _ = run_edits(checked, [dict(lock, locked=False)])
     assert not unlocked[1].stats["manual_locks"]
@@ -121,7 +121,7 @@ def test_exact_action_limit_and_single_wire_clamp():
 def test_second_action_failure_discards_prior_edits():
     case = checkpoint()
     before = deepcopy(case)
-    with pytest.raises(ValueError, match=r"actions\[1\].*Borda"):
+    with pytest.raises(ValueError, match=r"actions\[1\].*Board edge"):
         run_edits(case, [VIA, dict(DRAW, layer=1, start=[8, 4], end=[8, .01])])
     assert case == before
 
@@ -131,7 +131,7 @@ def test_cannot_trade_preexisting_contacts_for_an_equal_count_on_the_same_net():
     case[1].board.pads += [pad(2, 4, 10, .5, 0), pad(3, 20, 10, .5, 0)]
     before = deepcopy(case)
     cut = dict(op="delete", wire=0, segment=0)
-    with pytest.raises(ValueError, match="interrompe"):
+    with pytest.raises(ValueError, match="breaks"):
         run_edits(case, [cut, dict(DRAW, start=[4, 10], end=[20, 10])])
     assert case == before
     restored, report = run_edits(case, [cut, dict(DRAW, start=[2, 4], end=[22, 4])])

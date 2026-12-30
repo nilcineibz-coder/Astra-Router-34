@@ -36,4 +36,4 @@ def test_native_project_reports_unavailable_field(tmp_path, monkeypatch):
     monkeypatch.setattr(pressure, "gate_pressures", None)
     design = make_design(tmp_path, named_plane_rows())
     _, _, notes = Settings().apply_rules(design)
-    assert any("congestionadas indisponível" in note for note in notes)
+    assert any("Congestion avoidance is unavailable" in note for note in notes)

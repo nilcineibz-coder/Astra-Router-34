@@ -37,9 +37,10 @@ def capture(source, settings, owner, notify):
                 notify(dict(type="checkpoint_saved", valid=valid))
                 return True
         except Exception as error:
-            notify(dict(type="note", text=f"Falha ao gravar a retomada no disco: {error}"))
+            notify(dict(type="note", text=f"Could not save the checkpoint to disk. {error}"))
         return False
     publish.owner = owner
+    publish.identity = identity
     token = _publisher.set(publish if owner else None)
     try:
         yield
@@ -113,7 +114,7 @@ class _Reader:
         self.bundle = bundle
         lock = FileLock(bundle / ("reader-" + uuid.uuid4().hex))
         if not lock.try_acquire():
-            raise OSError("Não foi possível reservar o checkpoint para leitura")
+            raise OSError("Could not lock the checkpoint for reading")
         self.finalizer = weakref.finalize(self, _release, bundle, lock, os.getpid())
 
     def __deepcopy__(self, memo):

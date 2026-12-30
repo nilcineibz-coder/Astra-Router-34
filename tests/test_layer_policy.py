@@ -125,7 +125,7 @@ def test_preferences_preserve_prior_hop_cost_and_do_not_discount_history(monkeyp
 def test_preferred_excluded_plane_fails_clearly_without_mutating_policy():
     board = two_nets()
     board.unrouted = ["In1.Cu"]
-    with pytest.raises(ValueError, match="camada não habilitada para trilhas"):
+    with pytest.raises(ValueError, match="layer does not allow traces"):
         apply_policies(board, [{"layer": "In1.Cu", "mode": "preferred", "nets": ["GND"]}])
     assert board.layer_constraints == {}
     apply_policies(board, [{"layer": "In1.Cu", "mode": "exclusive", "nets": ["GND"]}])
@@ -187,7 +187,7 @@ def test_fixed_copper_conflict_rejects_configuration_but_pads_and_vias_are_exemp
     board = two_nets()
     fixed = Obstacle(LineString([(3, 15), (17, 15)]).buffer(.1), 1, frozenset({0}))
     board.obstacles = [fixed]
-    with pytest.raises(ValueError, match="trilha fixa"):
+    with pytest.raises(ValueError, match="fixed trace"):
         apply_policies(board, [{"layer": "F.Cu", "mode": "exclusive", "nets": ["GND"]}])
     assert board.layer_constraints == {}
     board.layer_constraints = {0: LayerConstraint(allowed_nets={0})}

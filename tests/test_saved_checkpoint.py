@@ -51,7 +51,7 @@ def test_durable_journal_and_failed_or_superseded_writer(tmp_path, monkeypatch):
             saved_checkpoint.write(source, settings, design, result, want, owner2, final=True)
     assert next(iter(saved_checkpoint.load(source)[1].kept["logs"][0]))["e"] == 123
     source.write_bytes(b"revisao diferente")
-    with pytest.raises(ValueError, match="mudou"):
+    with pytest.raises(ValueError, match="changed"):
         saved_checkpoint.load(source)
 
 
@@ -90,7 +90,7 @@ def test_desktop_stop_reopen_and_resume_native(app, tmp_path, monkeypatch, close
             time.sleep(.01)
 
     first = open_window()
-    assert first.act_stop.text() == "Parar"
+    assert first.act_stop.text() == "Stop"
     first.route()
     job = first.job
     assert job is not None
@@ -116,7 +116,7 @@ def test_desktop_stop_reopen_and_resume_native(app, tmp_path, monkeypatch, close
         first.close()
     reopened = open_window()
     try:
-        assert reopened.act_route.text() == "Retomar" and reopened.act_ses.isEnabled()
+        assert reopened.act_route.text() == "Resume" and reopened.act_ses.isEnabled()
         kept = reopened.result.kept
         assert kept["snapshot"] and kept["validated_result"].stats["routed"] == 1
         reopened.act_route.trigger()

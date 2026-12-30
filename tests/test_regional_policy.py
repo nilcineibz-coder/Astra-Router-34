@@ -35,7 +35,7 @@ def test_settings_persist_and_validate_negotiation_limits(tmp_path):
     path.write_text(json.dumps(previous), encoding="utf-8")
     assert Settings.load(path).negociacao_adicional_min == 30
     settings.negociacao_bloqueios_diferentes = 6
-    assert any("bloqueios diferentes" in error for error in settings.validation_errors())
+    assert any("different blockages" in error for error in settings.validation_errors())
 
 
 def test_clock_reports_the_union_of_negotiation_without_a_cutoff():
@@ -181,7 +181,7 @@ def test_generated_via_moves_once_and_preserves_its_incident_tracks():
     choices = regional.proposals(ctx, base, (1, (1, 2, 19, 8), []), lambda: None)
     _, _ = next(choices)  # Keep the ordinary route first if it is independently accepted.
     patch, candidate = next(choices)
-    assert patch.details["moved_via"] == 4 and patch.details["level"] == "Bom"
+    assert patch.details["moved_via"] == 4 and patch.details["level"] == "Good"
     assert [p.pad_id for p in candidate.vias] == [4]
     assert regional.improves(verified_connectivity(base), verified_connectivity(candidate))
     design = Design("native", board, net_ids={"target": 0, "existing": 1})

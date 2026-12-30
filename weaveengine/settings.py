@@ -30,95 +30,95 @@ LIMITE_MEDIO_RANGE = (5.0, 100.0)
 
 # name -> (label, description, group)
 DESCRIPTIONS = {
-    "recuperacao_local": ("Gerenciador de recuperação local", "Quando o avanço parar, revê os pads isolados no cobre validado, tenta novas vias e recupera passagens e sinais. Usa o tempo da busca.", "Negotiation"),
-    "relaxamento_regional": ("Relaxar por região", "Com relaxamento ativo, antecipa pads sem saída e avança após cinco rodadas sem melhora local.", "Negotiation"),
-    "proteger_planos": ("Proteger passagens dos planos", "Aumenta o custo de cruzar passagens estreitas de cobre dos planos.", "Routing"),
-    "ganho_liquido": ("Recuperar ligações em conjunto", "Testa várias ligações que disputam a mesma passagem e exige ganho elétrico na validação.", "Negotiation"),
-    "memoria_bloqueios": ("Memória de bloqueios", "No EasyEDA, repete buscas quando a passagem muda e revisa todas as pendências a cada dez rodadas.", "Negotiation"),
-    "saidas_alternativas": ("Saídas alternativas de fanout", "Tenta uma trilha curta com dobra até uma via ou cobre da mesma rede em planos EasyEDA.", "Routing"),
-    "negociacao_adicional_min": ("Negociação adicional (min)", "Tempo compartilhado após a primeira intervenção local. Zero usa todo o tempo de busca.", "Negotiation"),
-    "negociacao_mesmo_bloqueio": ("Rodadas com o mesmo bloqueio", "Rodadas sem ganho na região antes de intervir quando o bloqueio se repete.", "Negotiation"),
-    "negociacao_bloqueios_diferentes": ("Rodadas com bloqueios diferentes", "Rodadas sem ganho na região antes de intervir quando os bloqueios mudam.", "Negotiation"),
-    "fanout_prioritario": ("Fanout prioritário dos planos", "Reserva vias e stubs de alimentação antes dos sinais, no EasyEDA.", "Routing"),
-    "core_backend": ("Núcleo do mapa planar", "Backend usado para construir o mapa de roteamento.", "Speed"),
-    "execution_mode": ("Controle da execução", "Busca e otimização têm limites separados. A busca termina quando atingir a primeira meta habilitada.", "Execution"),
-    "search_time_limit": ("Tempo máximo de busca (minutos)", "Um único prazo para planejar, negociar sem limite de rodadas e recuperar pendências. Ao fim, a humanização parte do melhor resultado validado. Zero usa apenas a meta de ligações.", "Execution"),
-    "connection_target": ("Meta de conexões válidas (%)", "Zero desliga a meta de conexões. Atingir esta porcentagem OU o tempo máximo encerra a busca por novas conexões e vias.", "Execution"),
-    "optimization_time_limit": ("Tempo máximo de otimização (minutos)", "Zero desliga a otimização. Encurta trilhas e move ou remove vias existentes, preservando as conexões válidas.", "Execution"),
-    "modo_completude": ("Ao detectar estagnação", "O Astra tenta recuperar uma ligação por vez. Escolha se deseja confirmar a entrada nesse modo.", "Execution"),
-    "estagnacao_minutos": ("Tempo sem novas ligações", "Cada nova ligação validada reinicia a contagem. Durante a negociação, o Astra também aguarda seis rodadas da mesma variante.", "Execution"),
-    "completude_minutos": ("Tempo máximo de recuperação", "A recuperação usa apenas o tempo restante da busca. A humanização tem tempo próprio. Uma validação já iniciada pode terminar após o limite.", "Execution"),
-    "acabamento": ("Acabamento", "Limpa a geometria das trilhas do EasyEDA após a busca.", "Routing"),
-    "humanizacao": ("Humanizar o traçado final", "Ajusta o cobre validado do EasyEDA dentro do tempo de otimização.", "Routing"),
-    "respiro": ("Respiro legado", "Campo de compatibilidade das configurações anteriores.", "Routing"),
-    "humanizacao_respiro": ("Respiro final", "Centraliza as trilhas no espaço livre após a busca.", "Routing"),
-    "respiro_folga_alvo_mm": ("Folga-alvo do respiro (× folga do projeto)", "Limita o deslocamento em canais com espaço.", "Routing"),
-    "humanizacao_curvas": ("Simplificar curvas", "Prefere menos dobras e segue o estilo de cantos escolhido.", "Routing"),
-    "humanizacao_restricoes": ("Otimização com restrições", "No acabamento, redistribui trechos paralelos em conjunto preservando conexões e passagens.", "Routing"),
-    "faixas37": ("Organizar feixes em faixas de 45°", "No acabamento de 45° com barramentos, simplifica curvas em conjunto sem trocar a ordem das trilhas. Mantém as ligações verificadas.", "Routing"),
-    "humanizacao_barramentos": ("Uniformizar barramentos", "Alinha e espaça trilhas vizinhas que seguem juntas.", "Routing"),
-    "humanizacao_pads": ("Alinhar entradas nos pads", "Tenta chegar pelo centro e pelo eixo do pad.", "Routing"),
-    "humanizacao_vias": ("Alinhar e limpar vias", "Alinha vias próximas e testa a remoção de vias sem percurso.", "Routing"),
-    "humanizacao_alimentacao": ("Alargar trilhas de alimentação", "Aproveita espaço em redes de plano ou com corrente informada.", "Routing"),
-    "estilo_cantos": ("Estilo dos cantos", "Escolhe como desenhar os cantos no EasyEDA.", "Routing"),
-    "remover_angulos_agudos": ("Remover ângulos agudos", "Chanfreia quinas agudas onde a folga permite.", "Routing"),
-    "acabamento_alinhamento_graus": ("Tolerância de alinhamento (°)", "Une segmentos que diferem por menos deste ângulo.", "Routing"),
-    "fanout_reach": ("Alcance do fanout (mm)", "Distância máxima entre o pad e a via ou o plano de sua rede no EasyEDA. Aumente até 4 mm para tentar alcançar ilhas mais distantes.", "Routing"),
-    "easyeda_orfaos": ("Rotear pads órfãos", "Tenta unir por trilhas os componentes de cada rede de plano no EasyEDA.", "Routing"),
-    "easyeda_planos": ("Planos EasyEDA", "Redes: recalcula o cobre dos planos após rotear. Obstáculos: reserva o preenchimento importado.", "Layers"),
-    "layer_policies": ("Uso das camadas", "Escolha redes preferenciais, exclusivas ou proibidas para novas trilhas de cada camada. Os nomes seguem exatamente o projeto importado.", "Layers"),
-    "native_plane_validation": ("Verificar conexões dos planos durante a execução", "Requer KiCad e a placa nativa vinculada ao DSN. No modo por fases, valida planos existentes e regiões configuradas dentro do tempo da fase. Desativado: planos não contam nas metas da busca.", "Native"),
-    "native_regions": ("Regiões de cobre", "Planos explícitos para exportação nativa KiCad; exigem preenchimento e DRC da cópia exportada.", "Native"),
-    "fabrication_profile": ("Regras de fabricação", "JLCPCB é o perfil recomendado. Compare os valores antes de substituir as regras gerais do DSN.", "DFM"),
-    "solder_mask_color": ("Cor da máscara de solda", "A cor altera os limites de máscara; não altera por si só os afastamentos de cobre.", "DFM"),
-    "copper_weight": ("Maior espessura de cobre", "Escolha a maior espessura entre todas as camadas. Perfil para FR4 convencional, cobre de 1 ou 2 oz.", "DFM"),
-    "edge_process": ("Acabamento da borda", "Fresagem: mínimo de 0,20 mm. Corte em V: mínimo de 0,40 mm até o cobre.", "DFM"),
-    "require_good_dfm": ("Exigir no mínimo Bom", "Mantém os alvos Bom e bloqueia o relaxamento local. Desmarque para liberar a outra opção.", "DFM"),
-    "relaxamento_congestionado": ("Permitir relaxamento das regras em regiões congestionadas", "Ativa a saída adaptativa dos pads de plano no EasyEDA e o relaxamento local. Respeita os mínimos do projeto e de corrente. Incompatível com exigir Bom.", "DFM"),
-    "relaxamento_maximo": ("Nível máximo do relaxamento", "Teto das regras locais ao subir de nível.", "DFM"),
-    "relaxamento_saida_mm": ("Alcance na saída do pino (mm)", "Comprimento máximo do trecho estreitado, medido desde o contorno do pad.", "DFM"),
-    "relaxamento_rodadas": ("Rodadas sem melhoria", "Número de rodadas consecutivas sem melhora antes de subir um nível.", "DFM"),
-    "relaxamento_correntes": ("Corrente por rede (A)", "Opcional. Informe um objeto JSON, por exemplo {\"VCC\": 1.2}. A corrente limita a largura mínima do trecho estreitado.", "DFM"),
-    "routing_mode": ("Modo de roteamento", "Seleciona um conjunto inicial de parâmetros; ajustes individuais continuam disponíveis", "Speed"),
-    "workers": ("Trabalhadores", "Número de variantes em paralelo, de 1 a 6. Elas começam juntas e a memória física medida pode reduzir esse total.", "Speed"),
-    "dados_frios_ssd": ("Dados frios no SSD", "Guarda diários e checkpoints em pasta temporária no disco C: durante a busca EasyEDA.", "Speed"),
+    "recuperacao_local": ("Local recovery manager", "When progress stalls, check isolated pads on validated copper, try new vias and recover channels and signals. This uses search time.", "Negotiation"),
+    "relaxamento_regional": ("Relax rules by region", "With relaxation enabled, identify pads without an escape early and advance after five rounds without local improvement.", "Negotiation"),
+    "proteger_planos": ("Protect plane passages", "Increase the cost of crossing narrow sections of plane copper.", "Routing"),
+    "ganho_liquido": ("Recover connections jointly", "Test several connections competing for the same passage. Validation must confirm a net gain in electrical connectivity.", "Negotiation"),
+    "memoria_bloqueios": ("Remember blockages", "In EasyEDA, retry when a passage changes and revisit all open connections every ten rounds.", "Negotiation"),
+    "saidas_alternativas": ("Alternative fanout escapes", "Try a short bent trace to reach a via or same-net copper on EasyEDA planes.", "Routing"),
+    "negociacao_adicional_min": ("Additional negotiation (min)", "Shared time after the first local intervention. Zero uses all remaining search time.", "Negotiation"),
+    "negociacao_mesmo_bloqueio": ("Rounds with the same blockage", "Wait this many rounds without local improvement before intervening when a blockage repeats.", "Negotiation"),
+    "negociacao_bloqueios_diferentes": ("Rounds with different blockages", "Wait this many rounds without local improvement before intervening when blockages change.", "Negotiation"),
+    "fanout_prioritario": ("Prioritize plane fanout", "Reserve power vias and stubs before routing signals in EasyEDA.", "Routing"),
+    "core_backend": ("Planar map backend", "Select the backend that builds the routing map.", "Speed"),
+    "execution_mode": ("Execution mode", "Search and optimization have separate limits. The search ends when it reaches the first enabled target.", "Execution"),
+    "search_time_limit": ("Maximum search time (min)", "Planning, unlimited negotiation rounds and recovery share one deadline. Humanization starts from the best validated result. Zero uses only the connection target.", "Execution"),
+    "connection_target": ("Valid connection target (%)", "Stop searching for new connections and vias when the target or time limit is reached. Zero disables the connection target.", "Execution"),
+    "optimization_time_limit": ("Maximum optimization time (min)", "Shorten traces and move or remove existing vias while preserving valid connections. Zero disables optimization.", "Execution"),
+    "modo_completude": ("When progress stalls", "Astra recovers one connection at a time. Choose whether to confirm before entering Completion mode.", "Execution"),
+    "estagnacao_minutos": ("Time without new connections", "Each new validated connection restarts the timer. During negotiation, Astra also waits for six rounds of the same variant.", "Execution"),
+    "completude_minutos": ("Maximum recovery time", "Recovery uses only the remaining search time. Humanization has a separate budget. Validation already in progress may finish after the deadline.", "Execution"),
+    "acabamento": ("Finish", "Clean up EasyEDA trace geometry after the search.", "Routing"),
+    "humanizacao": ("Humanize the final layout", "Adjust validated EasyEDA copper within the optimization time limit.", "Routing"),
+    "respiro": ("Legacy spacing", "Retained for compatibility with earlier settings.", "Routing"),
+    "humanizacao_respiro": ("Center traces after routing", "Move traces toward the middle of the available space after the search.", "Routing"),
+    "respiro_folga_alvo_mm": ("Target spacing (× design clearance)", "Limit how far traces can move in open channels.", "Routing"),
+    "humanizacao_curvas": ("Simplify bends", "Favor fewer bends and follow the selected corner style.", "Routing"),
+    "humanizacao_restricoes": ("Constrained optimization", "During finishing, redistribute parallel sections together while preserving connections and routing channels.", "Routing"),
+    "faixas37": ("Organize bundles in 45° lanes", "When finishing buses with 45° bends, simplify bends together while preserving trace order and verified connections.", "Routing"),
+    "humanizacao_barramentos": ("Even out buses", "Align and evenly space adjacent traces that run together.", "Routing"),
+    "humanizacao_pads": ("Align pad entries", "Try to approach each pad along its axis and through its center.", "Routing"),
+    "humanizacao_vias": ("Align and clean up vias", "Align nearby vias and check whether unused vias can be removed.", "Routing"),
+    "humanizacao_alimentacao": ("Widen power traces", "Use available space on plane nets or nets with a specified current.", "Routing"),
+    "estilo_cantos": ("Corner style", "Choose how to draw corners in EasyEDA.", "Routing"),
+    "remover_angulos_agudos": ("Remove acute angles", "Chamfer acute corners wherever clearance allows.", "Routing"),
+    "acabamento_alinhamento_graus": ("Alignment tolerance (°)", "Merge segments whose directions differ by less than this angle.", "Routing"),
+    "fanout_reach": ("Fanout reach (mm)", "Maximum distance from a pad to a via or plane on the same net in EasyEDA. Increase to 4 mm to try to reach more distant islands.", "Routing"),
+    "easyeda_orfaos": ("Route orphan pads", "Try to connect isolated groups on each EasyEDA plane net with traces.", "Routing"),
+    "easyeda_planos": ("EasyEDA planes", "Use as nets recalculates plane copper after routing. Preserve as obstacles reserves imported pours.", "Layers"),
+    "layer_policies": ("Layer use", "Choose preferred, exclusive or prohibited nets for new traces on each layer. Names must match the imported design exactly.", "Layers"),
+    "native_plane_validation": ("Validate plane connections during routing", "Requires KiCad and the native board linked to the DSN. In phased mode, validation of planes and configured regions uses phase time. When off, planes do not count toward search targets.", "Native"),
+    "native_regions": ("Copper regions", "Explicit planes for native KiCad export. The exported copy requires a zone fill and DRC.", "Native"),
+    "fabrication_profile": ("Fabrication rules", "JLCPCB is the recommended profile. Compare the values before replacing the general DSN rules.", "DFM"),
+    "solder_mask_color": ("Solder mask color", "The color affects mask limits. It does not change copper clearances on its own.", "DFM"),
+    "copper_weight": ("Maximum copper weight", "Choose the heaviest copper on any layer. This profile covers standard FR4 with 1 or 2 oz copper.", "DFM"),
+    "edge_process": ("Board edge finish", "Minimum copper clearance is 0.20 mm for routed edges and 0.40 mm for V-cuts.", "DFM"),
+    "require_good_dfm": ("Require Good or better", "Keep the Good targets and prevent local relaxation. Clear this option to allow relaxation.", "DFM"),
+    "relaxamento_congestionado": ("Allow rule relaxation in congested areas", "Enable adaptive plane pad escapes in EasyEDA and local relaxation. Design and current limits still apply. Incompatible with Require Good or better.", "DFM"),
+    "relaxamento_maximo": ("Maximum relaxation level", "Limit how far local rules can relax as the level increases.", "DFM"),
+    "relaxamento_saida_mm": ("Pad escape length (mm)", "Maximum length of a narrowed section, measured from the pad edge.", "DFM"),
+    "relaxamento_rodadas": ("Rounds without improvement", "Consecutive rounds without improvement before advancing one level.", "DFM"),
+    "relaxamento_correntes": ("Current per net (A)", "Optional. Enter a JSON object such as {\"VCC\": 1.2}. Current sets a lower bound on the width of the narrowed section.", "DFM"),
+    "routing_mode": ("Routing mode", "Select an initial set of parameters. You can still adjust individual settings.", "Speed"),
+    "workers": ("Workers", "Start 1 to 6 variants in parallel. The engine may reduce this number based on available physical memory.", "Speed"),
+    "dados_frios_ssd": ("Store cold data on SSD", "Store logs and checkpoints in a temporary folder on drive C: during the EasyEDA search.", "Speed"),
     "seed": ("Random seed", "Same seed and settings give the same result", "Speed"),
-    "time_limit": ("Limite de refinamento legado (minutos)", "Somente no modo legado: encerra refinamentos; a primeira busca e a validação podem terminar depois.", "Execution"),
+    "time_limit": ("Legacy refinement limit (min)", "Stop refinements in legacy mode. The initial search and validation may finish later.", "Execution"),
     "drc_rounds": ("Design-rule repair rounds", "Reroute attempts for traces that fail the final check", "Routing"),
     "use_vias": ("Use vias", "Let a connection change layer through vias where that is the cheaper way", "Routing"),
-    "via_cost_factor": ("Custo da via (multiplicador)", "Menor que 1 facilita a troca de camada.", "Routing"),
-    "max_vias": ("Máximo de vias por ligação", "Limita as novas vias por ligação. Zero impede novas vias.", "Routing"),
-    **{name: (*description, "Campo de repulsão") for name, description in REPULSION_TEXT.items()},
-    "balanceamento_camadas": ("Balancear o uso das camadas", "No EasyEDA, compara rotas por camadas menos ocupadas para liberar passagens disputadas. Respeita as permissões por rede e o limite de vias.", "Routing"),
-    "layer_cost": ("Custo de comprimento por camada", "Maior que 1 desestimula o uso daquela camada.", "Routing"),
+    "via_cost_factor": ("Via cost multiplier", "Values below 1 favor layer changes.", "Routing"),
+    "max_vias": ("Maximum vias per connection", "Limit new vias per connection. Zero prevents new vias.", "Routing"),
+    **{name: (*description, "Repulsion field") for name, description in REPULSION_TEXT.items()},
+    "balanceamento_camadas": ("Balance layer usage", "In EasyEDA, compare routes on less busy layers to free contested channels. Net permissions and via limits still apply.", "Routing"),
+    "layer_cost": ("Length cost per layer", "Values above 1 discourage use of that layer.", "Routing"),
     "global_selection": ("Global candidate selection", "Phase 1: choose routes for all nets together", "Routing"),
-    "ordem_ligacoes": ("Ordem das ligações", "O Comp-Star V2 agrupa o EasyEDA em ligações locais, médias e longas.", "Routing"),
-    "limite_local_mm": ("Limite das ligações locais (mm)", "Comprimento aéreo máximo de uma ligação local no Comp-Star V2.", "Routing"),
-    "desvio_extra_mm": ("Comprimento extra máximo do desvio (mm)", "No EasyEDA, permite este comprimento além da rota de referência ao desviar de congestionamento. Zero deixa o motor comparar os custos sem limite automático de desvio.", "Routing"),
-    "limite_medio_mm": ("Limite das ligações médias (mm)", "Comprimento aéreo máximo de uma ligação média. Use um valor maior que o limite local.", "Routing"),
+    "ordem_ligacoes": ("Connection order", "Comp-Star V2 groups EasyEDA connections into local, medium and long distances.", "Routing"),
+    "limite_local_mm": ("Local connection limit (mm)", "Maximum straight-line length of a local connection in Comp-Star V2.", "Routing"),
+    "desvio_extra_mm": ("Maximum extra detour length (mm)", "In EasyEDA, allow this much additional length beyond the reference route to avoid congestion. Zero compares costs without an automatic detour limit.", "Routing"),
+    "limite_medio_mm": ("Medium connection limit (mm)", "Maximum straight-line length of a medium connection. Must exceed the local limit.", "Routing"),
     "regret_order": ("Commit in regret order", "Phase 2: most-constrained nets first", "Routing"),
     "lookahead": ("Look-ahead costs", "Airwire-crossing and barrier costs", "Routing"),
-    "fanout_plano_orfaos": ("Fanout de plano para pads órfãos", "Procura um pescoço de até 2 mm até uma via ligada a um plano interno da mesma rede.", "Routing"),
-    "recuperacao_cascata": ("Recuperar ligações em cascata", "Para placas congestionadas. Tenta até quatro níveis de deslocamento e aceita mais cobre se conectar mais terminais sem perder conexões. Requer o núcleo Rust atualizado.", "Routing"),
-    "icm_marginal": ("ICM marginal", "Na seleção inicial, cobra apenas o excesso acrescentado por cada trilha.", "Routing"),
-    "historico_pct": ("Histórico proporcional (%)", "De 0 a 10% do preço presente. Zero conserva a agenda clássica. Com histórico ativo a agenda adaptativa antiga é substituída.", "Routing"),
-    "decaimento_pct": ("Decaimento do histórico (%)", "Redução por rodada do histórico proporcional, entre 0 e 20%.", "Routing"),
-    "amortecimento_rodadas": ("Amortecer após pioras consecutivas", "Retoma o melhor estado após 1 a 6 rodadas de piora grave. Zero desativa.", "Routing"),
-    "controle_vias_pct": ("Controle de vias (%)", "Ganho do ajuste de custo de vias móveis por rodada, de 0 a 100%. Zero desativa.", "Routing"),
-    "pendencias_dirigidas": ("Recuperar pendências por bloqueio", "Após a negociação tenta liberar passagens compartilhadas e procurar vias alternativas.", "Routing"),
-    "agenda_precos_adaptativa": ("Agenda de preços adaptativa", "Aumenta o preço de portões com excesso persistente.", "Routing"),
-    "multiplicador_teto_precos": ("Multiplicador do teto de preços", "Multiplica o teto original na agenda adaptativa.", "Routing"),
-    "rodadas_estagnacao": ("Rodadas de estagnação", "Rodadas consecutivas sem queda antes de duplicar o incremento histórico.", "Routing"),
-    "saneamento_ponderado": ("Saneamento ponderado", "Prioriza retiradas que resolvem mais conflitos por ligação.", "Routing"),
-    "legalizar_antes_checkpoint": ("Legalizar antes do checkpoint", "Remove excesso e preenche a cópia antes de desenhar.", "Routing"),
-    "coordenacao37": ("Planejar saídas por componente", "No EasyEDA, agrupa saídas e compara caminhos em conjunto desde o início. Requer seleção conjunta. Substitui a escolha inicial e mantém a negociação topológica.", "Routing"),
-    "geometria_incremental": ("Otimizar geometria durante a busca", "Compara curvas e feixes antes da inserção e reorganiza passagens congestionadas durante a negociação no EasyEDA.", "Routing"),
-    "fluxo_residual": ("Prever demanda dos portões", "No EasyEDA, favorece desvios para preservar passagens com poucas alternativas. Não altera as folgas.", "Routing"),
-    "reconexao_dinamica33": ("Reconexão dinâmica das redes", "No EasyEDA, procura outros terminais da mesma rede e tenta recuperar ligações retiradas pelo DRC. Para aproveitar o cobre do checkpoint, use o gerenciador local e a busca por fases.", "Routing"),
-    "campo_congestionamento": ("Desviar de passagens congestionadas", "No EasyEDA, permite um caminho mais longo quando ele libera uma passagem disputada por outras ligações.", "Routing"),
+    "fanout_plano_orfaos": ("Plane fanout for orphan pads", "Look for a neck up to 2 mm long that reaches a via connected to an internal plane on the same net.", "Routing"),
+    "recuperacao_cascata": ("Cascade recovery", "On congested boards, try up to four levels of displacement. Allow more copper to connect more terminals while keeping existing connections. Requires the updated Rust core.", "Routing"),
+    "icm_marginal": ("Marginal ICM", "During initial selection, charge only for the extra congestion added by each trace.", "Routing"),
+    "historico_pct": ("Proportional history (%)", "Use 0 to 10% of the current price. Zero keeps the classic schedule. Enabling history replaces the old adaptive schedule.", "Routing"),
+    "decaimento_pct": ("History decay (%)", "Reduce proportional history by 0 to 20% per round.", "Routing"),
+    "amortecimento_rodadas": ("Dampen consecutive setbacks", "Restore the best state after 1 to 6 rounds of severe deterioration. Zero disables this feature.", "Routing"),
+    "controle_vias_pct": ("Via control (%)", "Set the gain for adjusting movable via costs each round, from 0 to 100%. Zero disables adjustment.", "Routing"),
+    "pendencias_dirigidas": ("Recover connections by blockage", "After negotiation, try to free shared channels and find alternative via locations.", "Routing"),
+    "agenda_precos_adaptativa": ("Adaptive pricing", "Raise the cost of gates that stay over capacity.", "Routing"),
+    "multiplicador_teto_precos": ("Price cap multiplier", "Multiply the original price cap in the adaptive schedule.", "Routing"),
+    "rodadas_estagnacao": ("Stagnation rounds", "Consecutive rounds without a reduction in congestion before doubling the history increment.", "Routing"),
+    "saneamento_ponderado": ("Weighted cleanup", "Prioritize removals that resolve more conflicts per connection lost.", "Routing"),
+    "legalizar_antes_checkpoint": ("Legalize before checkpoint", "Remove excess and fill gaps in the copy before drawing.", "Routing"),
+    "coordenacao37": ("Plan escapes by component", "Group EasyEDA escapes and compare routes together from the start. Requires joint selection. Replaces the initial choice and keeps topological negotiation.", "Routing"),
+    "geometria_incremental": ("Optimize geometry during search", "Compare bends and bundles before insertion and reorganize congested channels during EasyEDA negotiation.", "Routing"),
+    "fluxo_residual": ("Predict gate demand", "In EasyEDA, favor detours to preserve passages with few alternatives. Clearances remain unchanged.", "Routing"),
+    "reconexao_dinamica33": ("Dynamic net reconnection", "In EasyEDA, look for other terminals on the same net and recover connections removed by DRC. To reuse checkpoint copper, enable local recovery and phased search.", "Routing"),
+    "campo_congestionamento": ("Avoid congested channels", "In EasyEDA, allow longer paths when they free channels needed by other connections.", "Routing"),
     "demand": ("Demand map", "Reserve scarce channels for nets that need them", "Routing"),
-    "busca_area_crescente": ("Busca com área crescente", "Começa perto das pontas e amplia a área quando a busca precisa sair da janela.", "Routing"),
-    "arrancar_seletivo": ("Remoção seletiva na negociação", "Arranca apenas as ligações necessárias para aliviar portões estourados.", "Routing"),
+    "busca_area_crescente": ("Expanding search area", "Start near the endpoints and expand the search area when a route needs to leave the window.", "Routing"),
+    "arrancar_seletivo": ("Selective rip-up during negotiation", "Remove only the connections needed to relieve overloaded gates.", "Routing"),
     "ripup": ("Rip-up and reroute", "Phase 3: negotiate congestion", "Routing"),
     "refine": ("Refinement", "Phase 4: shorten each wire once routing is done", "Routing"),
     "candidates": ("Candidates per connection (K)", "Alternatives considered in Phase 1", "Routing"),
@@ -134,7 +134,7 @@ DESCRIPTIONS = {
     "ignore_keepouts": ("Ignore keepout areas", "Drop the DSN's keepouts", "Rules"),
     "show_outlines": ("Component outlines", "Draw the outline of every part", "View"),
     "show_names": ("Component names", "Draw every part's reference", "View"),
-    "gpu_compute": ("Usar GPU nos cálculos geométricos", "Opcional: usa CUDA em lotes de distâncias entre trilhas. Desligado usa somente CPU nos cálculos. Sem GPU compatível, retorna à CPU. A validação final permanece na CPU.", "Speed"),
+    "gpu_compute": ("Use GPU for geometry calculations", "Use CUDA to calculate batches of distances between traces. The CPU handles calculations when disabled or when no compatible GPU is available. Final validation stays on the CPU.", "Speed"),
     "gpu_drawing": ("Draw with the graphics card", "Much faster on large boards. If this machine cannot do it, or it once failed, "
                     "the ordinary drawing is used instead", "View"),
     "untangle": ("Undo long detours", "Move the traces that force a connection the long way round, where that leaves less copper", "Routing"),
@@ -314,13 +314,13 @@ class Settings:
         settings.reconexao_dinamica33 = False  # old projects retain their search policy
         obsolete = [key for key in ("paralelo_negociacao", "localizar_em_lote") if data.get(key)]
         if obsolete:
-            settings.load_warning = "Experimentos removidos e ignorados: " + ", ".join(obsolete)
+            settings.load_warning = "Removed experiments ignored: " + ", ".join(obsolete)
             warnings.warn(settings.load_warning, UserWarning, stacklevel=2)
         if "fanout_prioritario" not in data:
             settings.fanout_prioritario = False
         removed = {"memory_adaptive", "memory_limit_mb", "memory_spill", "limitar_variantes_memoria"} & data.keys()
         if removed:
-            settings.load_warning = "Opções antigas de memória ignoradas: " + ", ".join(sorted(removed))
+            settings.load_warning = "Legacy memory options ignored: " + ", ".join(sorted(removed))
             warnings.warn(settings.load_warning, UserWarning, stacklevel=2)
         if data.get("workers") == 0:
             old_portfolio = data.get("portfolio", 0)
@@ -369,7 +369,7 @@ class Settings:
             settings.via_diameter = settings.via_drill = 0.0
         if settings.require_good_dfm and settings.relaxamento_congestionado:
             settings.relaxamento_congestionado = False
-            message = "Exigir no mínimo Bom prevaleceu sobre o relaxamento local, pois as duas opções estavam ligadas."
+            message = "Both options were enabled. Require Good or better took precedence over local relaxation."
             settings.load_warning = "\n".join(filter(None, (getattr(settings, "load_warning", None), message)))
             warnings.warn(message, UserWarning, stacklevel=2)
         # Carry an older project's explicit time choice into the new search budget.
@@ -389,58 +389,58 @@ class Settings:
     @staticmethod
     def _field_error(name, value):
         if name in ("estagnacao_minutos", "completude_minutos"):
-            return None if type(value) is int and 1 <= value <= 1440 else "use de 1 a 1440 minutos inteiros"
+            return None if type(value) is int and 1 <= value <= 1440 else "enter a whole number of minutes from 1 to 1440"
         if name == "negociacao_adicional_min":
-            return None if type(value) is int and value >= 0 else "use minutos inteiros a partir de zero"
+            return None if type(value) is int and value >= 0 else "enter zero or a positive whole number of minutes"
         if name in ("negociacao_mesmo_bloqueio", "negociacao_bloqueios_diferentes"):
-            return None if type(value) is int and value > 0 else "use um número inteiro positivo"
+            return None if type(value) is int and value > 0 else "enter a positive integer"
         if name == "relaxamento_correntes":
             if not isinstance(value, dict):
-                return "use um objeto JSON com as correntes por rede, em ampères"
+                return "enter a JSON object with the current for each net in amperes"
             for net, amps in value.items():
                 if not isinstance(net, str) or not net.strip() or type(amps) not in (int, float) \
                         or not math.isfinite(amps) or amps <= 0:
-                    return "cada rede precisa de um nome e uma corrente positiva e finita"
+                    return "each net requires a name and a finite positive current"
             return None
         if name == "relaxamento_saida_mm":
             if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
-                return "use um comprimento positivo e finito"
+                return "enter a finite positive length"
             return None
         if name in ("limite_local_mm", "limite_medio_mm"):
             lo, hi = LIMITE_LOCAL_RANGE if name == "limite_local_mm" else LIMITE_MEDIO_RANGE
             if type(value) not in (int, float) or not lo <= value <= hi:
-                return f"use um comprimento de {lo:g} a {hi:g} mm"
+                return f"enter a length from {lo:g} to {hi:g} mm"
             return None
         if name == "respiro_folga_alvo_mm":
             if type(value) not in (int, float) or not 1 <= value <= 3:
-                return "use um multiplicador de 1 a 3"
+                return "enter a multiplier from 1 to 3"
             return None
         if name == "acabamento_alinhamento_graus":
             if type(value) not in (int, float) or not 0 <= value <= 10:
-                return "use um ângulo de 0 a 10 graus"
+                return "enter an angle from 0 to 10 degrees"
             return None
         if name == "fanout_reach":
             if type(value) not in (int, float) or not FANOUT_REACH_RANGE[0] <= value <= FANOUT_REACH_RANGE[1]:
-                return "use um alcance de 0,5 a 6 mm"
+                return "enter a reach from 0.5 to 6 mm"
             return None
         if name == "via_cost_factor":
             low, high = VIA_COST_FACTOR_RANGE
             if type(value) not in (int, float) or not low <= value <= high:
-                return "use um multiplicador de 0,05 a 5"
+                return "enter a multiplier from 0.05 to 5"
             return None
         if name == "max_vias":
             low, high = MAX_VIAS_RANGE
             if type(value) is not int or not low <= value <= high:
-                return "use um número inteiro de 0 a 12"
+                return "enter an integer from 0 to 12"
             return None
         if name == "layer_cost":
             if not isinstance(value, dict):
-                return "use um objeto com os nomes das camadas e seus fatores"
+                return "enter an object with layer names and their multipliers"
             for layer, factor in value.items():
                 if not isinstance(layer, str) or not layer.strip():
-                    return "use nomes de camada não vazios"
+                    return "layer names cannot be empty"
                 if type(factor) not in (int, float) or not LAYER_COST_RANGE[0] <= factor <= LAYER_COST_RANGE[1]:
-                    return f"{layer}: use um fator de 1 a 10"
+                    return f"{layer}: enter a multiplier from 1 to 10"
             return None
         if name == "native_regions":
             from weaveengine.native_regions import validate_regions
@@ -457,30 +457,30 @@ class Settings:
                 return str(error)
             return None
         if name in CHOICES:
-            return None if isinstance(value, str) and value in dict(CHOICES[name]) else "opção desconhecida"
+            return None if isinstance(value, str) and value in dict(CHOICES[name]) else "unknown option"
         default = getattr(Settings(), name)
         if name in REPULSION_RANGES:
             low, high, _ = REPULSION_RANGES[name]
             if type(value) not in (int, float) or not low <= value <= high:
-                return f"use um número entre {low} e {high}"
+                return f"enter a number between {low} and {high}"
         if isinstance(default, bool):
-            return None if type(value) is bool else "use verdadeiro ou falso"
+            return None if type(value) is bool else "use true or false"
         if isinstance(default, int) and type(value) is not int:
-            return "use um número inteiro"
+            return "enter an integer"
         if isinstance(default, (int, float)):
             if type(value) not in (int, float) or not math.isfinite(value):
-                return "use um número finito"
+                return "enter a finite number"
             minimum = 1 if name in {"candidates", "reroute_candidates", "heuristic_weight", "workers",
                                     "relaxamento_rodadas", "multiplicador_teto_precos", "rodadas_estagnacao"} else 0
             if value < minimum:
-                return f"mínimo permitido: {minimum}"
+                return f"minimum allowed: {minimum}"
             limit = {"historico_pct": 10, "decaimento_pct": 20, "amortecimento_rodadas": 6, "controle_vias_pct": 100}.get(name)
             if limit is not None and value > limit:
-                return f"máximo permitido: {limit}"
+                return f"maximum allowed: {limit}"
             if name == "workers" and value > 6:
-                return "máximo permitido: 6 trabalhadores"
+                return "maximum allowed: 6 workers"
             if name == "connection_target" and value > 100:
-                return "máximo permitido: 100%"
+                return "maximum allowed: 100%"
         return None
 
     def validation_errors(self):
@@ -489,16 +489,16 @@ class Settings:
         if (self._field_error("limite_local_mm", self.limite_local_mm) is None
                 and self._field_error("limite_medio_mm", self.limite_medio_mm) is None
                 and self.limite_medio_mm <= self.limite_local_mm):
-            errors.append("O limite médio deve ser maior que o limite local.")
+            errors.append("The medium connection limit must exceed the local connection limit.")
         if (type(self.negociacao_mesmo_bloqueio) is int
                 and type(self.negociacao_bloqueios_diferentes) is int
                 and self.negociacao_bloqueios_diferentes < self.negociacao_mesmo_bloqueio):
-            errors.append("O limite para bloqueios diferentes deve ser pelo menos o limite para o mesmo bloqueio.")
+            errors.append("The limit for different blockages must be at least as high as the limit for the same blockage.")
         if (type(self.via_diameter) in (int, float) and type(self.via_drill) in (int, float)
                 and self.via_diameter > 0 and self.via_drill >= self.via_diameter):
-            errors.append("O diâmetro da via deve ser maior que o furo.")
+            errors.append("The via diameter must be larger than the drill diameter.")
         if self.execution_mode == "phased" and self.search_time_limit == 0 and self.connection_target == 0:
-            errors.append("Habilite pelo menos uma meta de busca: tempo máximo ou porcentagem de conexões válidas.")
+            errors.append("Set at least one search target. Choose a time limit or a percentage of valid connections.")
         return errors
 
     def validate(self):
@@ -508,7 +508,7 @@ class Settings:
 
     def select_mode(self, mode):
         if mode not in PRESETS:
-            raise ValueError("Modo de roteamento desconhecido")
+            raise ValueError("Unknown routing mode")
         self.routing_mode = mode
         for name, value in PRESETS[mode].items():
             setattr(self, name, value)
@@ -572,7 +572,7 @@ class Settings:
             prices = {}
             for name, factor in self.layer_cost.items():
                 if name not in indices:
-                    message = f"Custo ignorado: camada de roteamento inexistente: {name}."
+                    message = f"Cost ignored because routing layer {name} does not exist."
                     if warn is None:
                         warnings.warn(message, UserWarning, stacklevel=2)
                     else:
@@ -591,13 +591,13 @@ class Settings:
         if self.campo_congestionamento and board.native_easyeda:
             from weaveengine.plan.pressure import gate_pressures
             if gate_pressures is None:
-                notes.append("Desvio de passagens congestionadas indisponível nesta instalação. "
-                             "A busca seguirá com os custos habituais.")
+                notes.append("Congestion avoidance is unavailable in this installation. "
+                             "The search will use the usual costs.")
         previous_via = (rules.via_diameter, rules.via_drill)
         diameter = self.via_diameter or rules.via_diameter
         drill = self.via_drill or rules.via_drill
         if drill >= diameter or drill <= 0:
-            raise ValueError("O diâmetro efetivo da via deve ser maior que o furo, que deve ser positivo.")
+            raise ValueError("The effective via diameter must exceed the drill diameter, which must be positive.")
         from weaveengine.layer_policy import apply_policies
         apply_policies(board, self.layer_policies)
         from weaveengine.native_regions import resolve_regions
@@ -639,14 +639,14 @@ class Settings:
                 try:
                     minimums = project_rules(project)
                 except (OSError, ValueError, KeyError, TypeError) as error:
-                    raise ValueError(f"Não foi possível verificar os mínimos elétricos de {project}: {error}") from error
+                    raise ValueError(f"Could not verify electrical minimums for {project}: {error}") from error
                 for name, field_name in {"min_track_width": "electrical_min_width", "min_clearance": "electrical_clearance",
                                          "edge_clearance": "electrical_edge", "min_drill": "electrical_via_drill",
                                          "via_diameter": "electrical_via_diameter", "via_annulus": "electrical_via_annulus",
                                          "hole_clearance": "electrical_hole_clearance"}.items():
                     value = minimums[name]
                     if not math.isfinite(value) or value < 0:
-                        raise ValueError(f"Mínimo elétrico inválido no projeto KiCad: {name}")
+                        raise ValueError(f"Invalid electrical minimum in the KiCad project: {name}")
                     setattr(rules, field_name, max(value, getattr(rules, field_name)))
             notes += apply_profile(design, self, relaxed=relaxed)
         elif board.native_easyeda and self.relaxamento_congestionado and not self.require_good_dfm:
@@ -661,9 +661,9 @@ class Settings:
         if board.plane_nets:
             names = ", ".join(sorted(design.net_names[n] for n in board.plane_nets))
             if board.estimated_planes and self.easyeda_orfaos:
-                notes.append(f"Redes de plano com recuperação de pads órfãos: {names}")
+                notes.append(f"Plane nets with orphan pad recovery: {names}")
             else:
-                notes.append(f"{len(board.plane_nets)} nets have a copper plane and are not routed: {names}")
+                notes.append(f"Plane nets excluded from trace routing ({len(board.plane_nets)}): {names}")
         if board.native_easyeda:
             rules.clearance = max(rules.clearance, rules.electrical_clearance)
         want_clearance = rules.clearance
@@ -672,10 +672,10 @@ class Settings:
         rules.edge_clearance = want_edge + self.margin
         rules.margin = self.margin
         if self.ordem_ligacoes == "comp_star_v2" and board.native_easyeda:
-            notes.append(f"Comp-Star V2 ativo com limites de {self.limite_local_mm:g} e {self.limite_medio_mm:g} mm.")
+            notes.append(f"Comp-Star V2 active with limits of {self.limite_local_mm:g} and {self.limite_medio_mm:g} mm.")
         elif self.ordem_ligacoes == "comp_star":
-            notes.append("Ordenação global Comp-Star ativa." if len(board.components) > 1 else
-                         "Comp-Star ativo: a placa possui no máximo um componente importado. A ordem angular usa o centro geométrico dos pads.")
+            notes.append("Global Comp-Star ordering is active." if len(board.components) > 1 else
+                         "Comp-Star is active. The board has at most one imported component. Angular ordering uses the geometric center of the pads.")
         return want_clearance, want_edge, notes
 
 
@@ -700,19 +700,19 @@ PRESETS = {
 }
 
 CHOICES = {
-    "modo_completude": (("ask", "Mediante solicitação"), ("auto", "Automático")),
-    "relaxamento_maximo": (("25", "25%"), ("50", "50%"), ("75", "75%"), ("razoavel", "Razoável")),
-    "ordem_ligacoes": (("arrependimento", "Arrependimento"), ("comp_star", "Comp-Star"),
+    "modo_completude": (("ask", "Ask first"), ("auto", "Automatically")),
+    "relaxamento_maximo": (("25", "25%"), ("50", "50%"), ("75", "75%"), ("razoavel", "Fair")),
+    "ordem_ligacoes": (("arrependimento", "Regret"), ("comp_star", "Comp-Star"),
                       ("comp_star_v2", "Comp-Star V2")),
-    "estilo_cantos": (("arco", "Arco"), ("45", "45°"), ("nenhum", "Nenhum")),
-    "easyeda_planos": (("redes", "Usar como redes"), ("obstaculos", "Preservar como obstáculos")),
+    "estilo_cantos": (("arco", "Arc"), ("45", "45°"), ("nenhum", "None")),
+    "easyeda_planos": (("redes", "Use as nets"), ("obstaculos", "Preserve as obstacles")),
     "core_backend": (("python", "Python"), ("rust", "Rust")),
-    "execution_mode": (("phased", "Busca e otimização separadas"), ("legacy", "Motor legado")),
-    "routing_mode": (("speed", "Velocidade"), ("balanced", "Equilíbrio"), ("quality", "Qualidade"), ("complete", "Máxima completude"), ("short", "Menor comprimento de cobre")),
-    "fabrication_profile": (("jlcpcb", "JLCPCB — recomendado"), ("original", "Manter regras originais")),
+    "execution_mode": (("phased", "Separate search and optimization"), ("legacy", "Legacy engine")),
+    "routing_mode": (("speed", "Speed"), ("balanced", "Balanced"), ("quality", "Quality"), ("complete", "Maximum completion"), ("short", "Shortest copper")),
+    "fabrication_profile": (("jlcpcb", "JLCPCB — recommended"), ("original", "Keep original rules")),
     "solder_mask_color": tuple(COLORS.items()),
-    "copper_weight": (("1oz", "Até 1 oz"), ("2oz", "Até 2 oz")),
-    "edge_process": (("routed", "Fresagem"), ("vcut", "Corte em V")),
+    "copper_weight": (("1oz", "Up to 1 oz"), ("2oz", "Up to 2 oz")),
+    "edge_process": (("routed", "Milling"), ("vcut", "V-cut")),
 }
 
 
@@ -727,7 +727,7 @@ def kicad_project(dsn_path: str | None) -> str | None:
     """The KiCad project file of the same name beside the DSN, if there is one."""
     if getattr(dsn_path, "uid", None):
         return None
-    project = (dsn_path.rsplit(".", 1)[0] + ".kicad_pro") if dsn_path else ""
+    project = (os.path.splitext(dsn_path)[0] + ".kicad_pro") if dsn_path else ""
     return project if project and os.path.exists(project) else None
 
 
@@ -742,7 +742,7 @@ def detected_rules(design, dsn_path: str | None) -> dict[str, tuple[float | None
         value = getattr(rules, name)
         out[name] = (None, f"the built-in {value:g} mm is used") if name in design.defaulted else (value, "from the DSN")
     if getattr(dsn_path, "uid", None):
-        return {key: (getattr(rules, key), "do projeto EasyEDA Pro") for key in RULES}
+        return {key: (getattr(rules, key), "from the EasyEDA Pro project") for key in RULES}
     project = kicad_project(dsn_path)
     edge = 0.0
     if project:
@@ -754,7 +754,7 @@ def detected_rules(design, dsn_path: str | None) -> dict[str, tuple[float | None
     if edge > 0:
         out["edge_clearance"] = (edge, f"from {os.path.basename(project)}")
     else:
-        stem = os.path.basename((dsn_path or "board.dsn").rsplit(".", 1)[0])
+        stem = os.path.basename(os.path.splitext(dsn_path or "board.dsn")[0])
         where = f"{os.path.basename(project)} sets none" if project else f"there is no {stem}.kicad_pro beside the DSN"
         out["edge_clearance"] = (None, f"a DSN does not carry it and {where}; the clearance is used ({rules.clearance:g} mm unless set)")
     return out

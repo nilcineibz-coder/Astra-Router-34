@@ -40,14 +40,14 @@ def test_cached_plane_and_locked_trace_survive_in_the_correct_modes():
     assert plane.net_id == -1
     assert plane.shape.bounds == pytest.approx(tuple(x * MIL for x in (10, 80, 20, 90)))
     assert trace.net_id == design.net_ids["GND"]
-    with pytest.raises(ValueError, match="cobre importado"):
+    with pytest.raises(ValueError, match="imported copper"):
         make_design("demo", rows, {}, redo=True)
 
 
 def test_missing_pad_binding_and_changed_revision_are_identifiable():
     rows = native_rows()
     rows["PAD_NET", '["PAD_NET","c","1","pad"]'] = {"padNet": "GND"}
-    with pytest.raises(ValueError, match="sem pad correspondente"):
+    with pytest.raises(ValueError, match="without a matching pad"):
         make_design("demo", rows, {})
     selection = ProjectBoard.select("demo.eprj2", "board", "revision", True)
     restored = pickle.loads(pickle.dumps(selection))

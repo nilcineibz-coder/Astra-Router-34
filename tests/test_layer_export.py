@@ -30,7 +30,7 @@ def test_export_rechecks_exclusive_layer_and_preserves_previous_ses(tmp_path):
     assert not measured.ok and "SIGNAL" in measured.layer_policy_errors[0]
     path = tmp_path / "kept.ses"
     path.write_text("previous", encoding="utf-8")
-    with pytest.raises(ValueError, match="camada proibida"):
+    with pytest.raises(ValueError, match="prohibited layer"):
         export_checked(design, result, str(path), settings, (.2, .2))
     assert path.read_text() == "previous"
     result.wire_layer[0] = 1
@@ -67,7 +67,7 @@ def test_fixed_copper_on_nonrouted_layer_requires_explicit_policy_to_reject():
     assert not assess_result(design, result, settings, (.2, .2))[0].layer_policy_errors
     design.board.layer_constraints[2] = LayerConstraint(allowed_nets=frozenset({0}))
     measured, _ = assess_result(design, result, settings, (.2, .2))
-    assert "Cobre fixo da rede SIGNAL" in measured.layer_policy_errors[0]
+    assert "Fixed copper on net SIGNAL" in measured.layer_policy_errors[0]
 
 
 def test_dfm_reports_applied_layer_policies_and_unverified_native_fills():
@@ -78,4 +78,4 @@ def test_dfm_reports_applied_layer_policies_and_unverified_native_fills():
         "allowed_nets": ["GND"], "forbidden_nets": [], "preferred_nets": [], "preference_factor": .5}]
     assert not details["native_fills"]["used_for_connectivity"]
     assert details["native_fills"]["requires_native_validation"]
-    assert any("Planos importados" in item for item in details["pending"])
+    assert any("Cached plane fills" in item for item in details["pending"])

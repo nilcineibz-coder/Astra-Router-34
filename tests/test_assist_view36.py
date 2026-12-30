@@ -71,12 +71,12 @@ def test_whole_and_visible_scope_without_wire_selection(panel):
     x,y,r,t=opts["box"]
     assert opts["layer"]==0 and x<r and y<t
     p.run()
-    assert "Não foi possível" not in p.status.text(),p.status.text()
+    assert "Could not" not in p.status.text(),p.status.text()
     p.mode.setCurrentIndex(0)
     assert p.scope.count()==2 and p.scope.currentIndex()==0
     p.host._ses_checkpoint=None
     p.run()
-    assert not p.ws.pending and "resultado validado" in p.status.text()
+    assert not p.ws.pending and "validated board result" in p.status.text()
 
 
 @pytest.mark.parametrize("panel",[True],indirect=True)

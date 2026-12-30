@@ -145,7 +145,7 @@ class _Check(LocalCheck):
             return f"pad {self.board.pad(key).name or key}"
         if kind == "fixed":
             obj = self.board.obstacles[key]
-            kind = "via fixa" if obj.via else "área restrita" if item.keepout else "cobre fixo"
+            kind = "fixed via" if obj.via else "restricted area" if item.keepout else "fixed copper"
             return f"{kind} {getattr(obj, 'native_id', key)}"
         return f"{'via' if kind == 'via' else 'trilha'} {key}"
 
@@ -157,9 +157,9 @@ class _Check(LocalCheck):
         body = swept if swept is not None else (line if line is not None else item.centre)
         radius = item.width / 2 if line is not None else item.radius
         if not self.outline.covers(body) or body.distance(self.boundary) - radius < self.edge - EPS:
-            return f"Borda da placa · mínimo {self.edge:.4f} mm"
+            return f'Board edge · minimum {self.edge:.4f} mm'
         if swept is not None and width_violation(self.board, item.layer, body, item.width, radius):
-            return "O deslocamento atravessaria uma região de largura restrita"
+            return "The move would cross a width-restricted area"
         nearby = self.nearby(item.layer, body, radius + self.max_gap + .001)
         for other in nearby:
             if other.key == item.key:
@@ -168,16 +168,16 @@ class _Check(LocalCheck):
                 if line is None and getattr(self.board.obstacles[other.key[1]], 'track_region', False):
                     continue
                 if body.distance(other.shape) < radius - EPS:
-                    return f"Bloqueado por {self.label(other)}"
+                    return f'Blocked by {self.label(other)}'
             elif other.net != item.net:
                 dest = (other.line if other.line is not None else
                         other.centre if other.centre is not None else other.shape)
                 gap = body.distance(dest) - radius - other.width / 2 - other.radius
                 floor = max(self.clearance, item.clearance, other.clearance)
                 if gap < floor - EPS:
-                    return f"Folga até {self.label(other)} · {gap:.4f} mm · mínimo {floor:.4f} mm"
+                    return f'Clearance to {self.label(other)} · {gap:.4f} mm · minimum {floor:.4f} mm'
         if swept is None and not self.allows_copper(item, nearby):
-            return "Fora das regras de largura, camada ou afastamento"
+            return "Width, layer or clearance outside design rules"
         return ""
 
 
@@ -324,19 +324,19 @@ class ManualEditor:
 
     def _line(self, net, layer, start, end, alternate, free):
         if net < 0 or net not in self.design.net_names or not self.board.can_route(net, layer):
-            return None, "Camada ou rede indisponível"
+            return None, "Layer or net unavailable"
         a, b = self._check.xy(start), self._check.xy(end)
         if a == b:
-            return None, "Escolha um ponto diferente da origem"
+            return None, "Choose a point other than the start"
         path = (a, b) if free else tuple(_core.manual_path(a, b, alternate))
         if len(path) < 2:
-            return None, "Não foi possível formar o segmento"
+            return None, "Could not form the segment"
         wire = _Wire(self._next, net, layer, path)
         if not self._connected(net, layer, a):
-            return wire, "Comece em um pad, via ou trilha da própria rede"
+            return wire, "Start at a pad, via or trace on the same net"
         item = self._check.track(("trace", wire.wire), layer, net, path, self.width(net))
         if item is None or not item.line.is_simple:
-            return wire, "Traçado inválido"
+            return wire, "Invalid route"
         return wire, self._check.blocked(item)
 
     def draw(self, net, layer, start, end, alternate=False, free=False):
@@ -358,7 +358,7 @@ class ManualEditor:
                     holes.append((centre.distance(Point(other.centre)), other.drill or drill))
                 elif kind == "pad":
                     if centre.distance(item.shape) < pad.radius - EPS:
-                        return f"Via sobre {self._check.label(item)}"
+                        return f'Via on {self._check.label(item)}'
                     if self._pads[key].layers is None:
                         holes.append((centre.distance(item.shape), 0.))
                 elif kind == "fixed" and self.board.obstacles[key].via:
@@ -368,11 +368,11 @@ class ManualEditor:
         if not _core.manual_drill_ok(drill, self.diameter, self.rules.electrical_via_drill,
                                      self.rules.electrical_via_diameter, self.rules.electrical_via_annulus,
                                      self.rules.via_hole_spacing, holes):
-            return "Diâmetro, anel ou distância entre furos insuficiente"
+            return "Insufficient diameter, annular ring or hole spacing"
         if any(centre.distance(area) < pad.radius - EPS for area in self.board.no_via):
-            return "Área reservada contra vias"
+            return "Via keepout"
         if not self._check.allows_via(pad):
-            return "Furo, camada ou afastamento da via incompatível"
+            return "Incompatible via drill, layer or clearance"
         return ""
 
     def _via_item(self, pad, layer):
@@ -383,7 +383,7 @@ class ManualEditor:
     def via(self, net, layer, target_layer, point, start=None, alternate=False, free=False):
         if (layer == target_layer or net < 0 or net not in self.design.net_names or
                 not self.board.can_route(net, layer) or not self.board.can_route(net, target_layer)):
-            return self._denied("A troca exige duas camadas permitidas para esta rede")
+            return self._denied("The change requires two layers allowed for this net")
         end = self._check.xy(point)
         pad = Pad.circle(self._next_pad, *end, self.diameter / 2, net, is_via=True)
         pending = ()
@@ -393,7 +393,7 @@ class ManualEditor:
                 return self._denied(why, row.points if row else (start, end), pad)
             pending = (row,)
         elif not self._connected(net, layer, end):
-            return self._denied("A via precisa tocar a própria ligação", via=pad)
+            return self._denied("The via must touch copper on the same connection", via=pad)
         if why := self._via_check(pad):
             return self._denied(why, pending[0].points if pending else (), pad)
         return self._propose(_Edit(new=pending, add=pad))
@@ -402,11 +402,11 @@ class ManualEditor:
         check = self._check
         for wire, path in batch:
             if not self._movable(wire):
-                return "Trilha protegida"
+                return "Protected trace"
             before = self.result.polylines[wire]
             pins = [p for p, flag in zip(before, self.handle_states(wire)) if flag]
             if not _core.manual_pinned(before, path, pins):
-                return "Ponto fixo ou contato elétrico protegido"
+                return "Fixed point or protected electrical contact"
         old = {w: check.entries[("trace", w)] for w, _ in batch}
         candidate = {w: check.trace(w, path) for w, path in batch}
         check.hidden = frozenset(old)
@@ -415,7 +415,7 @@ class ManualEditor:
                 prev, new = old[wire], candidate[wire]
                 check.focus(prev)
                 if new is None or not new.line.is_simple:
-                    return "Segmento inválido"
+                    return "Invalid segment"
                 if why := check.blocked(new):
                     return why
                 # Check the swept region too, so jumping the cursor over a
@@ -426,20 +426,20 @@ class ManualEditor:
                     if why := check.blocked(new, sweep):
                         return why
                 if not check.allows_trace(wire, path):
-                    return "Contato ou terminal da trilha protegido"
+                    return "Protected trace contact or terminal"
                 for drop in self._drop_items.get(wire, ()):
                     for other in check.nearby(drop.layer, drop.shape):
                         if (other.net == drop.net and drop.shape.intersects(other.shape)
                                 and not new.shape.intersects(other.shape)):
-                            return "Contato da gota de cobre protegido"
+                            return "Protected teardrop contact"
                 # All final positions are tested together. The previous
                 # positions of neighboring moving traces do not block the push.
                 if not check.allows_copper(new, candidate.values()):
-                    return "Sem folga entre as trilhas empurradas"
+                    return "Insufficient clearance between the pushed traces"
                 for other, before in old.items():
                     if other != wire and before.net == prev.net:
                         if prev.shape.intersects(before.shape) != new.shape.intersects(candidate[other].shape):
-                            return "Junção entre trilhas protegida"
+                            return "Protected trace junction"
             return ""
         finally:
             check.hidden = frozenset()
@@ -459,16 +459,16 @@ class ManualEditor:
 
     def move(self, wire, segment, target, limit=5):
         if not self._movable(wire):
-            return self._denied("Trilha protegida")
+            return self._denied("Protected trace")
         if not 0 <= segment < len(self.result.polylines[wire]) - 1:
-            return self._denied("Segmento inexistente")
+            return self._denied("Segment does not exist")
         layer = self.result.wire_layer[wire]
         self._layer_rows(layer)
         changes, reason = _core.manual_drag(self._rows[layer], wire, segment, target,
                                              self._check.clearance, max(1, min(limit, 5)),
                                              self._validate_move, 1. / self._check.factor)
         if not changes:
-            return self._denied(reason or "Sem deslocamento disponível")
+            return self._denied(reason or "No room to move")
         old = tuple(self._wire(w) for w, _ in changes)
         new = tuple(replace(o, points=tuple(path), drops=()) for o, (_, path) in zip(old, changes))
         return self._propose(_Edit(old, new), reason)
@@ -490,7 +490,7 @@ class ManualEditor:
 
     def pin(self, wire, index):
         if not self._movable(wire) or self.handle_states(wire)[index] == 2:
-            return self._denied("Terminal ou contato protegido")
+            return self._denied("Protected terminal or contact")
         return self._propose(_Edit(pin_toggle=(wire, self.result.polylines[wire][index])))
 
     def in_box(self, layer, a, b):
@@ -518,31 +518,31 @@ class ManualEditor:
         locks = []
         for wire in sorted({w for w, _, _ in selected}):
             if not self._movable(wire) or self.result.wire_layer[wire] != layer:
-                return self._denied("A seleção contém cobre protegido ou de outra camada")
+                return self._denied("Selection includes protected copper or copper on another layer")
             locks.extend((wire, i) for i, flag in enumerate(self.handle_states(wire)) if flag)
         choices = _core.edit307_candidates(self._layer_rows(layer), selected, locks, delta, mode,
                                            self._check.clearance, snap, 1. / self._check.factor)
-        return self._checked_paths(choices, "Sem movimento válido entre os pontos fixos")
+        return self._checked_paths(choices, "No valid move between the fixed points")
 
     def vertex(self, wire, index, mode, target=None):
         if not self._movable(wire):
-            return self._denied("Trilha protegida")
+            return self._denied("Protected trace")
         src = self.result.polylines[wire]
         if target is None:
             if self.handle_states(wire)[index]:
-                return self._denied("Ponto fixo ou terminal protegido")
+                return self._denied("Fixed point or protected terminal")
             path = _core.edit307_remove(src, index, mode)
         else:
             path = _core.edit307_insert(src, index, target, 1. / self._check.factor)
-        return self._checked_paths([([(wire, path)], "")], "Não há ajuste válido neste ponto e modo")
+        return self._checked_paths([([(wire, path)], "")], "No valid adjustment at this point in the current mode")
 
     def rebuild(self, wire, segment):
         if not self._movable(wire):
-            return self._denied("Trilha protegida")
+            return self._denied("Protected trace")
         row = self._wire(wire)
         span = _core.manual_span(self.handle_states(wire), segment)
         if not span:
-            return self._denied("Selecione o trecho entre dois pontos fixos")
+            return self._denied("Select the section between two fixed points")
         first, last = span
         check = self._check
         trace = check.entries[("trace", wire)]
@@ -552,11 +552,11 @@ class ManualEditor:
         paths = _core.manual_rebuild(row.points, first, last, trace.width,
                                      max(check.clearance, trace.clearance), bounds, 1. / check.factor)
         return self._checked_paths((([(wire, path)], "") for path in paths),
-                                   "Nenhuma melhoria válida entre esses pontos fixos")
+                                   "No valid improvement between these fixed points")
 
     def lock(self, wire):
         if wire in self._fixed or wire not in self.result.polylines:
-            return self._denied("Cobre fixo ou protegido pelo fanout")
+            return self._denied("Fixed copper or copper protected by fanout")
         return self._propose(_Edit(toggle=wire))
 
     def delete(self, wire, segment):
@@ -566,12 +566,12 @@ class ManualEditor:
         cuts = defaultdict(list)
         for wire, segment in sorted(selection):
             if not self._movable(wire):
-                return self._denied("Trilha protegida")
+                return self._denied("Protected trace")
             if not 0 <= segment < len(self.result.polylines[wire]) - 1:
-                return self._denied("Segmento inexistente")
+                return self._denied("Segment does not exist")
             cuts[wire].append(segment)
         if not cuts:
-            return self._denied("Seleção vazia")
+            return self._denied("Empty selection")
         old, keep, fresh = [], [], self._next
         for wire, segments in cuts.items():
             src = self._wire(wire)
@@ -585,13 +585,13 @@ class ManualEditor:
 
     def delete_via(self, pad_id):
         if pad_id not in self._via_ids or pad_id in self._fixed_vias:
-            return self._denied("Somente vias manuais podem ser excluídas")
+            return self._denied("Only manually placed vias can be deleted")
         pad = self._pads[pad_id]
         for layer in self._layers:
             item = self._check.entries[("via", pad_id, layer)]
             for other in self._check.nearby(layer, item.shape):
                 if other.key[0] in ("trace", "drop") and item.shape.intersects(other.shape):
-                    return self._denied("Remova antes os segmentos ligados à via")
+                    return self._denied("Remove the segments attached to the via first")
         return self._propose(_Edit(remove=pad, deleted_net=pad.net_id))
 
     @property

@@ -45,7 +45,7 @@ def _global_dfm_retry(source, settings, resume):
 def organization_state(result):
     """Carry the displayed copper separately from the resumable search state."""
     if not result.kept or not result.board.native_easyeda or result.violations:
-        raise ValueError("É necessário um checkpoint EasyEDA válido.")
+        raise ValueError("A valid EasyEDA checkpoint is required.")
     visible = result.summary()
     visible.kept = None
     return dict(result.kept, _organize=visible)
@@ -64,7 +64,7 @@ def route_design(dsn_path, settings, *, events=None, resume=None, deadline=None,
     phased = settings.execution_mode == "phased"
     if resume and "_organize" in resume and not (phased and settings.acabamento and settings.humanizacao
             and settings.optimization_time_limit > 0 and not settings.native_plane_validation):
-        raise ValueError("A organização exige acabamento por fases, tempo positivo e validação interna.")
+        raise ValueError("Layout optimization requires phased finishing, a positive time limit and internal validation.")
     native_easyeda = bool(getattr(dsn_path, "uid", None)) or Path(dsn_path).suffix.lower() in (".eprj2", ".epro2", ".eprj")
     event = events or (lambda message: None)
     with ExitStack() as stack:
@@ -75,7 +75,7 @@ def route_design(dsn_path, settings, *, events=None, resume=None, deadline=None,
             stack.enter_context(parallel.resource_scope(
                 deadline=limit, cancel=cancel_event.is_set if cancel_event is not None else None))
         if settings.gpu_compute:
-            event({"type": "note", "text": "GPU de cálculo solicitada: CUDA será usada em lotes geométricos adequados; demais cálculos e validação final na CPU. Indisponibilidade retorna à CPU."})
+            event({"type": "note", "text": "GPU requested. CUDA handles supported geometry batches. The CPU handles other calculations, final validation and fallback."})
         if phased:
             output = _route_phased(dsn_path, settings, events=events, resume=resume, control=control, cancel_event=cancel_event)
         else:
@@ -102,9 +102,9 @@ def route_design(dsn_path, settings, *, events=None, resume=None, deadline=None,
                 result.stats["memory_checkpoint_export"] = _export_memory_checkpoint(dsn_path, *output, settings=settings)
             except (OSError, ValueError) as error:
                 result.stats["memory_checkpoint_export_error"] = str(error)
-                event(dict(type="note", text=f"Falha ao exportar o checkpoint de memória: {error}"))
+                event(dict(type="note", text=f"Could not export the memory checkpoint. {error}"))
             else:
-                event(dict(type="note", text=f"Checkpoint de memória exportado em {result.stats['memory_checkpoint_export']}."))
+                event(dict(type="note", text=f"Memory checkpoint exported to {result.stats['memory_checkpoint_export']}."))
         if saved_for_gui:
             # The GUI reacquires this generation on receipt. Its pipe carries
             # verified geometry only, even when the journal has millions of edits.
@@ -127,7 +127,7 @@ def _router_options(design, settings):
                     "regional_exit_gates", "congested_regions", "regional_via_positions",
                     "regional_crossings", "regional_landing_points", "regional_cut_interval", "regional_retry_vias",
                     "RecoveryManager", "FillSchedule", "reconnect_plan", "adaptive_windows")) or not hasattr(_core.FillSchedule, "bridge_due"):
-                raise ValueError("A recuperação local requer a extensão Rust atualizada.")
+                raise ValueError("Local recovery requires the updated Rust extension.")
             options.regional_recovery = True
             options.managed_recovery = True
             options.post_commit_review = settings.fanout_prioritario
@@ -170,7 +170,7 @@ def _route_legacy(dsn_path, settings, *, events=None, resume=None, deadline=None
         want_clearance, want_edge, notes = settings.apply_rules(design, dsn_path, relaxed=relaxed)
         want = (want_clearance, want_edge)
         if relaxed:
-            emit({"type": "note", "text": "Bom deixou conexões abertas. Tentando limites Razoáveis sem reduzir as regras elétricas."})
+            emit({"type": "note", "text": "Good left open connections. Trying Fair limits with the same electrical rules."})
         for text in notes:
             emit({"type": "note", "text": text})
         emit({"type": "board", "design": design})
@@ -223,7 +223,7 @@ def _route_legacy(dsn_path, settings, *, events=None, resume=None, deadline=None
     result.stats['final_accepted'] = accepted
     result.stats["dfm_attempts"] = attempts
     if len(attempts) > 1:
-        emit({"type": "note", "text": "Mantido o resultado " + ("Razoável." if design.fabrication.get("relaxed") else "Bom; o relaxamento não trouxe ganho aceitável.")})
+        emit({"type": "note", "text": "Kept the result rated " + ("Fair." if design.fabrication.get("relaxed") else "Good. Relaxation produced no acceptable gain.")})
     if accepted and result.board.native_easyeda:
         from weaveengine.realize.safe_teardrops import decorate
         result, _ = _finish_easyeda(result, design, settings, want, assess_result, permits_result,
@@ -276,7 +276,7 @@ def _ensure_finish_gates(result, design, settings, control, emit):
     if not gates and state.get("snapshot") and state.get("maps") and state.get("logs"):
         from weaveengine.router import route_board
         source = "journal"
-        emit(dict(type="note", text="Reconstruindo portões da busca para humanização."))
+        emit(dict(type="note", text="Rebuilding routing gates for layout refinement."))
         gates = route_board(design.board, options=_router_options(design, settings),
                             seed=settings.seed, workers=1, resume=state,
                             cost_overrides=settings.cost_overrides(design.board.layers),
@@ -317,7 +317,20 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
         emit(event)
 
     organize = resume is not None and "_organize" in resume
-    emit(dict(effective_config(settings), geometry_only=organize))
+    from weaveengine.completion_source41 import is_dsn, supports_completion
+    from weaveengine.saved_checkpoint import publisher
+    persist = publisher()
+    reply = getattr(events, "reply41", None)
+    monitor_completion = bool(not organize and persist and supports_completion(dsn_path, settings)
+                              and (settings.modo_completude == "auto" or reply is not None))
+    config = dict(effective_config(settings), geometry_only=organize,
+                  monitor_completude=monitor_completion)
+    if is_dsn(dsn_path):
+        # These flags describe management *during* negotiation. The intensive
+        # pass after a stall uses the audited copper, independently of them.
+        config.update(gestao39=False, gestao40=False, formato="DSN",
+                      validacao_completude="SES" if monitor_completion else None)
+    emit(config)
     phase()
 
     def routing_event(event):
@@ -330,8 +343,7 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
                 event["result"].kept = None  # this summary travels through the GUI event pipe
         emit(event)
 
-    from weaveengine.saved_checkpoint import publisher
-    if persist := publisher():
+    if persist:
         routing_event.persist = lambda candidate: persist(design, candidate, want)
 
     selected = None
@@ -340,11 +352,7 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
     saturation = completion = None
     # Only a desktop job owns a local, restorable checkpoint. Batch callers
     # must never wait for someone to answer a dialog.
-    reply = getattr(events, "reply41", None)
-    if (not organize and persist and getattr(dsn_path, "uid", None)
-            and not getattr(dsn_path, "redo", False) and not getattr(dsn_path, "study_folder", None)
-            and not settings.ignore_keepouts and not settings.native_plane_validation
-            and (settings.modo_completude == "auto" or reply is not None)):
+    if monitor_completion:
         from weaveengine.saturation41 import Saturation41
         saturation = Saturation41(control, emit, settings.modo_completude, settings.completude_minutos,
                                   reply, stall_minutes=settings.estagnacao_minutos)
@@ -365,15 +373,15 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
             native_failures.append(str(error))
             control.stop_search("native_validation_failed")
             control.finish_optimization("native_validation_failed")
-            emit({"type": "note", "text": "Não foi possível iniciar outra verificação nativa; "
-                  "preservado o checkpoint anterior. " + str(error)})
+            emit({"type": "note", "text": "Could not start another native check. "
+                  "The previous checkpoint was preserved. " + str(error)})
             break
         if native is not None:
             native_checks.append(native)
             native.has_fallback = selected is not None and selected[3]
-            notes = [note for note in notes if "nets have a copper plane and are not routed" not in note]
+            notes = [note for note in notes if "Plane nets excluded from trace routing" not in note]
         if relaxed:
-            emit({"type": "note", "text": "Bom deixou conexões abertas. Tentando Razoável dentro do mesmo tempo de busca, preservando as regras elétricas."})
+            emit({"type": "note", "text": "Good left open connections. Trying Fair within the same search budget and electrical rules."})
         for note in notes:
             emit({"type": "note", "text": note})
         emit({"type": "board", "design": design})
@@ -419,7 +427,7 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
             from weaveengine.execution import _candidate
             from weaveengine.realize.humanize import available
             if native is not None or not design.board.native_easyeda or not available():
-                raise ValueError("Organização indisponível para esta placa ou extensão.")
+                raise ValueError("Layout optimization unavailable for this board or extension.")
             state = dict(resume)
             original = state.pop("_organize")
             result = _candidate(original)
@@ -427,10 +435,10 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
             result.stats.pop("memory_safety", None)
             if (result.violations or not permits_result(result, *assess_result(design,result,settings,want))
                     or verified_connectivity(result) != verified_connectivity(state["validated_result"])):
-                raise ValueError("O cobre inicial não passou na validação. Checkpoint preservado.")
+                raise ValueError("The starting copper failed validation. Checkpoint preserved.")
             gates = state.get("geometry_gates")
             if not gates:
-                emit(dict(type="note", text="Reconstruindo portões pelo diário do checkpoint."))
+                emit(dict(type="note", text="Rebuilding gates from the checkpoint journal."))
                 gates = route_board(design.board, options=options, seed=settings.seed, workers=1,
                                     resume=state, cost_overrides=costs, _finish_only=True)
                 state["geometry_gates"] = gates
@@ -464,12 +472,12 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
             measured, dfm = assess_result(design, item, settings, want)
             item.stats["dfm"] = dfm
             return permits_result(item, measured, dfm)
-        emit(dict(type="note", text="Modelo 11 — recuperação por campo harmônico e gradiente."))
+        emit(dict(type="note", text="Recovering connections using the harmonic field and gradient."))
         result = sweep(result, _router_options(design, settings), settings.cost_overrides(design.board.layers),
                        control, audit_bridge, routing_event, getattr(routing_event,"persist",None), retry=True)
     if saturation:
         try:
-            if (acceptable and native is None and result.board.native_easyeda and control.can_search()
+            if (acceptable and native is None and control.can_search()
                     and saturation.exhausted(result) and control.can_search()):
                 from weaveengine.completion_run41 import CompletionRun
                 completion = CompletionRun(dsn_path, settings, control, emit)
@@ -503,6 +511,12 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
     def validate_optimized(candidate):
         nonlocal last_optimization_audit
         stage, deadline = control.stage, control.deadline
+        if completion and completion.gained and not candidate.board.native_easyeda:
+            from weaveengine.manual_session30 import _check_dsn_draft
+            try:
+                _check_dsn_draft(design, resume_baseline, candidate, settings)
+            except ValueError:
+                return False
         measured, dfm = assess_result(design, candidate, settings, want)
         last_optimization_audit = measured
         candidate.stats["dfm"] = dfm
@@ -522,7 +536,7 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
         from weaveengine.realize.humanize import available
         humanize = available()
         if not humanize:
-            emit(dict(type="note", text="A extensão Rust de humanização está indisponível. Usando o acabamento convencional."))
+            emit(dict(type="note", text="The Rust refinement extension is unavailable. Using conventional finishing."))
     if acceptable and humanize and not result.stats.get("memory_safety"):
         from weaveengine.realize.humanize import humanize_result
         # The Rust finish accepts only identical terminal partitions. The
@@ -564,7 +578,7 @@ def _run_phased(dsn_path, settings, *, events=None, resume=None, control=None, c
         final_accepted = result.stats["final_accepted"]
     if organize:
         if not final_accepted or verified_connectivity(result) != verified_connectivity(resume_baseline):
-            raise ValueError("A organização não passou na validação final. Checkpoint anterior preservado.")
+            raise ValueError("Layout optimization failed final validation. Kept the previous checkpoint.")
         result.stats["geometry_only"] = True
     failures = native_failures + [check.failure for check in native_checks if check.failure]
     if failures:
@@ -702,7 +716,7 @@ def _export_memory_checkpoint(source, result, design, want, *, settings):
         output = folder / (path.stem + ".parcial.ses")
         measured, _ = export_checked(design, result, str(output), settings, want)
         if not measured.ok:
-            raise ValueError(f"Validação da exportação de emergência falhou. Checkpoint em {folder}.")
+            raise ValueError(f"Emergency export failed validation. Checkpoint saved in {folder}.")
     return str(output)
 
 
@@ -807,7 +821,7 @@ class Job:
                         if saved[1].native_proof is not None:
                             event["result"].native_proof = saved[1].native_proof
                 except Exception as error:
-                    out.append(dict(type="note", text=f"Último resultado disponível; falha ao reabrir a retomada: {error}"))
+                    out.append(dict(type="note", text=f"The last result is available. Could not reopen the saved routing. {error}"))
             if event["type"] in ("done", "error"):
                 self.finished = True
             out.append(event)

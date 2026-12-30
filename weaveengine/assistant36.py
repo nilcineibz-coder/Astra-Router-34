@@ -13,14 +13,14 @@ def verify(base, checked, *, exact=False):
     stats=r.stats
     if (r.violations or not stats.get("manual30") or not stats.get("final_drc_ok")
             or not stats.get("final_accepted") or r.kept is not None):
-        raise ValueError("A proposta não passou na validação elétrica.")
+        raise ValueError("The proposal failed electrical validation.")
     prior=base[1].stats["checkpoint_pad_groups"]
     groups=stats["checkpoint_pad_groups"]
     require_saved_contacts(prior, groups, checked[0].net_names)
     before, total=connection_counts(prior)
     after, count=connection_counts(groups)
     if total!=count or after<before or (exact and after!=before):
-        raise ValueError("Mudança de conectividade não permitida.")
+        raise ValueError("Connectivity change not allowed.")
     if exact:
         require_saved_contacts(groups, prior, checked[0].net_names)
     return before,after,total
@@ -69,13 +69,13 @@ class Assistant:
         if self.operation=="recover":
             polish=opts.pop("polish",False)
             if type(polish) is not bool:
-                raise ValueError("polish requer um booleano.")
+                raise ValueError("polish requires a Boolean value.")
             checked,report["recovery"]=recover(cp,settings,progress=self.event,
                                                 cancelled=self.stop.is_set,**opts)
             if checked is not None:
                 before,after,_=verify(cp,checked)
                 if after<=before:
-                    raise ValueError("Sem ganho de conectividade.")
+                    raise ValueError("No connectivity gain.")
                 current=checked
             opts={"seconds":15,"limit":5}
         else:
@@ -118,7 +118,7 @@ class AssistanceTools:
         self._free()
         a=self._check(revision,True)
         if operation not in {"recover","quality"}:
-            raise ValueError("Operação inválida.")
+            raise ValueError("Invalid operation.")
         if operation=="recover":
             from weaveengine.recovery36 import _validated_input
             _validated_input(a["checkpoint"],self._effective(a),options.get("connections"))
@@ -130,20 +130,20 @@ class AssistanceTools:
         for name,cap in (("limit",maximum),("seconds",duration)):
             v=options.get(name,1)
             if type(v) is not int or not 1<=v<=cap:
-                raise ValueError(f"{name} deve estar entre 1 e {cap}.")
+                raise ValueError(f"{name} must be between 1 and {cap}.")
         job=Assistant(a["checkpoint"],self._effective(a),revision,operation,options)
         job.launch()
         self.assistant=job
         return dict(revision=revision,job36=job.poll(),saved=False,
-                    next="Consulte acompanhar_revisao até done. Use acao='concluir' para receber a proposta.")
+                    next="Poll acompanhar_revisao until done. Use acao='concluir' to receive the proposal.")
 
     def poll36(self,revision,action="consultar"):
         from weaveengine.mcp_workspace30 import NOTICE
         job=self.assistant
         if job is None or job.revision!=revision:
-            raise ValueError("Sem revisão assistida ativa para esta versão.")
+            raise ValueError("No active assisted review for this version.")
         if action not in ("consultar","parar","concluir"):
-            raise ValueError("Ação desconhecida.")
+            raise ValueError("Unknown action.")
         if action=="parar":
             job.stop.set()
         if action!="concluir" or not job.future.done():

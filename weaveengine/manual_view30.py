@@ -1,6 +1,7 @@
 """Interactive copper editor. Geometry and transactions belong to ManualEditor."""
 import copy
 import math
+import re
 from dataclasses import dataclass
 from time import perf_counter
 
@@ -16,6 +17,42 @@ from weaveengine.board import drawn_width
 from weaveengine import _core
 from weaveengine.manual30 import Hit
 from weaveengine.manual_assist36 import PendingNavigator, focus_trace, nearby_via
+
+
+# Translate only the display text. The native solver's diagnostics and IDs
+# remain untouched in the proposal, the undo history and the MCP response.
+_NATIVE_HINTS = {
+    "Geometria ou limite inválido": "Invalid geometry or limit",
+    "Trilha ausente": "Trace missing",
+    "Trilha selecionada está bloqueada": "Selected trace is locked",
+    "Segmento ausente": "Segment missing",
+    "Segmento sem extensão": "Zero-length segment",
+    "Sem espaço para manter os extremos fixos": "No room to keep the endpoints fixed",
+    "Segmento degenerado": "Degenerate segment",
+    "A trilha dobraria sobre si mesma": "The trace would fold back on itself",
+    "Resolução de saída inválida": "Invalid output resolution",
+    "Centralizado entre duas trilhas paralelas": "Centered between two parallel traces",
+    "Alinhado a uma trilha paralela": "Aligned with a parallel trace",
+}
+_NUMBERED_HINTS = (
+    (r"Trilha (\d+) bloqueada", "Trace {} is locked"),
+    (r"Outro trecho da trilha (\d+)", "Another segment of trace {}"),
+    (r"Limite de (\d+) trilha\(s\) • obstáculo na trilha (\d+)", "Trace limit {} • blocked by trace {}"),
+    (r"Extremos fixos da trilha (\d+)", "Fixed endpoints on trace {}"),
+    (r"Passagem bloqueada pela trilha (\d+)", "Path blocked by trace {}"),
+    (r"Folga insuficiente na trilha (\d+)", "Insufficient clearance on trace {}"),
+)
+
+
+def _native_hint(text):
+    hint, sep, suffix = text.partition("   ·   ")
+    translated = _NATIVE_HINTS.get(hint)
+    if translated is None:
+        for pattern, label in _NUMBERED_HINTS:
+            if match := re.fullmatch(pattern, hint):
+                translated = label.format(*match.groups())
+                break
+    return translated + sep + suffix if translated else text
 
 
 _OK = "#64eab8"
@@ -376,7 +413,7 @@ class ManualDialog(QDialog):
 
     def __init__(self, editor, parent=None, validate=None):
         super().__init__(parent)
-        self.setWindowTitle("Astra 41  ·  Controle manual")
+        self.setWindowTitle("Astra 41  ·  Manual control")
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.setObjectName("manual30")
         self.setStyleSheet(_STYLE)
@@ -436,22 +473,22 @@ class ManualDialog(QDialog):
         tools.setContentsMargins(12, 9, 12, 9)
         tools.setSpacing(5)
         root.addWidget(bar)
-        self.draw_button = self._button("Traçar", lambda: self.set_mode("draw"), "T  ·  Começar num pad pendente ou selecionar um segmento existente", toggle=True)
-        self.move_button = self._button("Mover", lambda: self.set_mode("move"), "M  ·  Selecionar ou arrastar um trecho", toggle=True)
-        self.via_button = self._button("Via", self.layer_menu, "V  ·  Mudar de camada ou sugerir uma via próxima ao cursor")
-        self.lock_button = self._button("Fixar trilha", self.toggle_lock, "L  ·  Proteger ou liberar toda a trilha selecionada")
-        self.delete_button = self._button("Excluir", self.remove, "Delete  ·  Remover o segmento ou a via manual")
-        self.rebuild_button = self._button("Reconstruir", self.rebuild, "R  ·  Simplificar entre os pontos fixos mais próximos")
-        self.undo_button = self._button("Desfazer", self.undo, "Ctrl+Z  ·  Desfazer toda a última operação")
-        self.redo_button = self._button("Refazer", self.redo, "Ctrl+Y  ·  Refazer")
+        self.draw_button = self._button("Route", lambda: self.set_mode("draw"), "T  ·  Start at an unconnected pad or select an existing segment", toggle=True)
+        self.move_button = self._button("Move", lambda: self.set_mode("move"), "M  ·  Select or drag a segment", toggle=True)
+        self.via_button = self._button("Via", self.layer_menu, "V  ·  Change layers or suggest a via near the cursor")
+        self.lock_button = self._button("Lock trace", self.toggle_lock, "L  ·  Lock or unlock the entire selected trace")
+        self.delete_button = self._button("Delete", self.remove, "Delete  ·  Remove the segment or manually placed via")
+        self.rebuild_button = self._button("Rebuild", self.rebuild, "R  ·  Simplify between the nearest fixed points")
+        self.undo_button = self._button("Undo", self.undo, "Ctrl+Z  ·  Undo the last operation")
+        self.redo_button = self._button("Redo", self.redo, "Ctrl+Y  ·  Redo")
         for button in (self.draw_button, self.move_button, self.via_button, self.lock_button,
                        self.rebuild_button, self.delete_button, self.undo_button, self.redo_button):
             tools.addWidget(button)
         tools.addStretch()
-        self.nav_button = self._button("Pendências", self._toggle_navigator,
-                                       "Ctrl+F  ·  Buscar por rede, componente ou pad", toggle=True)
+        self.nav_button = self._button("Open connections", self._toggle_navigator,
+                                       "Ctrl+F  ·  Find a net, component or pad", toggle=True)
         tools.addWidget(self.nav_button)
-        tools.addWidget(self._button("Enquadrar", self.fit, "F  ·  Exibir toda a placa"))
+        tools.addWidget(self._button("Fit board", self.fit, "F  ·  Show the entire board"))
         body = QHBoxLayout()
         body.setSpacing(0)
         root.addLayout(body, 1)
@@ -472,7 +509,7 @@ class ManualDialog(QDialog):
         col = QVBoxLayout(panel)
         col.setContentsMargins(15, 14, 15, 12)
         col.setSpacing(5)
-        col.addWidget(self._label("CAMADA ATIVA", "section"))
+        col.addWidget(self._label("ACTIVE LAYER", "section"))
         self.layers = QComboBox()
         self.layers.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         for i in range(len(self.board.layers)):
@@ -481,50 +518,48 @@ class ManualDialog(QDialog):
             self.layers.addItem(QIcon(color), self.layer_name(i))
         self.layers.activated.connect(self.set_layer)
         col.addWidget(self.layers)
-        self.others = QCheckBox("Ver demais camadas")
+        self.others = QCheckBox("Show other layers")
         self.others.setChecked(True)
         self.others.toggled.connect(self.view.refresh)
         col.addWidget(self.others)
-        self.refs = QCheckBox("Referências dos componentes")
+        self.refs = QCheckBox("Component references")
         self.refs.setChecked(True)
         self.refs.toggled.connect(self.view.set_names_visible)
         col.addWidget(self.refs)
         self.guides = QCheckBox()
         self.guides.toggled.connect(self.view.viewport().update)
         self.guides.setChecked(True)
-        self.guides.setToolTip("Azul indica pares conhecidos. Âmbar pontilhado indica uma referência reconstruída. "
-                               "Os círculos verdes identificam origens "
-                               "permitidas na camada ativa. Verificar DRC também recalcula os planos.")
+        self.guides.setToolTip("Blue lines show known pairs. Dotted amber lines show reconstructed pairs. Green circles mark valid starts on the active layer. Run DRC also recalculates planes.")
         col.addWidget(self.guides)
-        self.emphasis = QCheckBox("Destacar rede selecionada")
+        self.emphasis = QCheckBox("Highlight selected net")
         self.emphasis.toggled.connect(lambda: self.view.highlight())
         col.addWidget(self.emphasis)
         col.addSpacing(7)
         route = QHBoxLayout()
-        route.addWidget(self._label("TRAÇADO", "section"))
+        route.addWidget(self._label("ROUTING", "section"))
         self.shape = QComboBox()
-        self.shape.addItems(["45° / 90°", "Livre", "Inteligente"])
-        self.shape.setToolTip("Livre move cantos em qualquer direção. Inteligente compara dobras e alinhamentos ao mover.")
+        self.shape.addItems(["45° / 90°", "Free", "Smart"])
+        self.shape.setToolTip("Free moves corners in any direction. Smart compares bends and alignments as you drag.")
         self.shape.activated.connect(self._rerender)
         route.addWidget(self.shape, 1)
         col.addLayout(route)
         push = QHBoxLayout()
-        push.addWidget(self._label("EMPURRÃO", "section"))
+        push.addWidget(self._label("SHOVE", "section"))
         self.limit = QComboBox()
-        self.limit.addItems(["Só 1 trilha", "Até 2", "Até 3", "Até 4", "Até 5"])
+        self.limit.addItems(["1 trace only", "Up to 2", "Up to 3", "Up to 4", "Up to 5"])
         self.limit.setCurrentIndex(4)
-        self.limit.setToolTip("Inclui a própria trilha selecionada")
+        self.limit.setToolTip("Includes the selected trace")
         push.addWidget(self.limit, 1)
         col.addLayout(push)
-        self.alternate = QCheckBox("Inverter a dobra   (B)")
+        self.alternate = QCheckBox("Flip bend   (B)")
         self.alternate.toggled.connect(self._rerender)
         col.addWidget(self.alternate)
-        self.magnet = QCheckBox("Ímã de trilhas e vias")
-        self.magnet.setToolTip("No modo Inteligente, procura folgas iguais entre trilhas paralelas. Também alinha novas vias aos eixos de outras vias.")
+        self.magnet = QCheckBox("Snap traces and vias")
+        self.magnet.setToolTip("Smart mode looks for even spacing between parallel traces and aligns new vias with existing ones.")
         self.magnet.setChecked(True)
         col.addWidget(self.magnet)
         col.addSpacing(7)
-        col.addWidget(self._label("SELEÇÃO", "section"))
+        col.addWidget(self._label("SELECTION", "section"))
         self.net_value = self._label("—", "value")
         self.net_value.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.net_detail = self._label("—", "tip", True)
@@ -535,11 +570,11 @@ class ManualDialog(QDialog):
         self.summary = self._label("", "tip", True)
         col.addWidget(self.summary)
         col.addStretch()
-        col.addWidget(self._label("ATALHOS", "section"))
-        tips = self._label("Arraste no vazio para selecionar\nCtrl + clique  Somar ou retirar\nClique duplo  Criar ponto\nCtrl + ponto  Fixar ou liberar\nDel  Excluir   ·   Ctrl+Z  Desfazer\nV  Trocar camada   ·   Esc  Sair", "tip")
+        col.addWidget(self._label("SHORTCUTS", "section"))
+        tips = self._label("Drag empty space to select\nCtrl + click  Toggle selection\nDouble-click  Add point\nCtrl + point  Lock or unlock\nDel  Delete   ·   Ctrl+Z  Undo\nV  Change layer   ·   Esc  Exit", "tip")
         tips.setMinimumHeight(tips.fontMetrics().lineSpacing() * 6 + 6)
         col.addWidget(tips)
-        col.addWidget(self._label("Cinza indica cobre fixo. O DRC do EasyEDA continua necessário.", "tip", True))
+        col.addWidget(self._label("Gray indicates fixed copper. Run DRC in EasyEDA as well.", "tip", True))
         foot = QFrame()
         foot.setObjectName("foot")
         line = QHBoxLayout(foot)
@@ -547,11 +582,11 @@ class ManualDialog(QDialog):
         self.status = self._label()
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         line.addWidget(self.status, 1)
-        self.check_button = self._button("Verificar DRC", self.check,
-            "Confere o rascunho no Astra. Após a exportação, refaça os planos e o DRC final no EasyEDA.")
-        self.cancel_button = self._button("Cancelar", self.reject, "Sair sem aplicar o rascunho")
-        self.apply_button = self._button("Aplicar", lambda: self.check(True),
-            "Aplica as alterações após a validação interna. Confira o projeto final no EasyEDA.")
+        self.check_button = self._button("Run DRC", self.check,
+            "Check the draft in Astra. After export, refill planes and run final DRC in EasyEDA.")
+        self.cancel_button = self._button("Cancel", self.reject, "Exit without applying the draft")
+        self.apply_button = self._button("Apply", lambda: self.check(True),
+            "Apply changes after internal validation. Check the final design in EasyEDA.")
         self.apply_button.setObjectName("commit")
         for button in (self.check_button, self.cancel_button, self.apply_button):
             line.addWidget(button)
@@ -572,10 +607,10 @@ class ManualDialog(QDialog):
         self.inferred = {(a.pad_id, b.pad_id) for _, a, b in self.pending_pairs
                          if tuple(sorted((a.pad_id, b.pad_id))) not in known}
         self.endpoints = {p.pad_id: p for _, a, b in self.pending_pairs for p in (a, b)}
-        label = f"Pendências ({len(self.pending_pairs)})"
+        label = f'Open connections ({len(self.pending_pairs)})'
         if self.inferred and not origins.stale():
-            label += f" · {len(self.inferred)} inferida(s)"
-        self.guides.setText(label + (" · rever planos" if origins.stale() else ""))
+            label += f' · {len(self.inferred)} inferred'
+        self.guides.setText(label + (" · check planes" if origins.stale() else ""))
         self.guides.setEnabled(bool(self.pending_pairs))
         self.navigator.sync()
         self.view.viewport().update()
@@ -610,7 +645,7 @@ class ManualDialog(QDialog):
         else:
             found = False
         if not found:
-            self._message("A indicação não está no rascunho atual. Confira a revisão da placa.", _WARNING)
+            self._message("This item is missing from the current draft. Check the board revision.", _WARNING)
 
     def _shortcuts(self):
         for key, action in (("Ctrl+F", self._find_pending), ("F3", lambda: self.navigator.advance(1)),
@@ -652,21 +687,22 @@ class ManualDialog(QDialog):
             names = [self._name(n) for n in sorted(rule.allowed_nets)]
             name += "  ·  " + (", ".join(names) or "reservada")
         if i >= len(self.board.layers):
-            name += "  ·  sem trilhas"
+            name += "  ·  no traces"
         return f"{i+1}   {name}"
 
     def _name(self, net):
-        return self.board.net_names.get(net, str(net) if net >= 0 else "Sem rede")
+        return self.board.net_names.get(net, str(net) if net >= 0 else "No net")
 
     def _message(self, text, color=_INFO):
+        text = _native_hint(text)
         self.status.setToolTip(text)
         self.status.setStyleSheet(f"QLabel {{color: {color}}}")
         self.status.setText(text)
 
     def _guide(self):
-        self._message("Inicie no pad com círculo verde. Clique na trilha para selecionar ou arraste para mover." if self.mode == "draw" and self.guides.isChecked()
-                      else "Inicie em um pad pendente. Clique na trilha para selecionar ou arraste para mover." if self.mode == "draw"
-                      else "Clique em um segmento para selecionar ou arraste para mover.")
+        self._message("Start at a pad with a green circle. Click a trace to select or drag to move." if self.mode == "draw" and self.guides.isChecked()
+                      else "Start at an unconnected pad. Click a trace to select or drag to move." if self.mode == "draw"
+                      else "Click a segment to select or drag to move.")
 
     def _refresh(self):
         self.view.preview()
@@ -696,7 +732,7 @@ class ManualDialog(QDialog):
         self.navigator.controls()
         self.layers.setCurrentIndex(self.layer_index)
         self.layers.setEnabled(not active)
-        self.layers.setToolTip("Durante o traçado, use V ou o botão direito." if active else "Escolha a camada de trabalho")
+        self.layers.setToolTip("While routing, press V or right-click." if active else "Choose the working layer")
         self.draw_button.setChecked(self.mode == "draw")
         self.move_button.setChecked(self.mode == "move")
         self.via_button.setEnabled(active)
@@ -707,27 +743,27 @@ class ManualDialog(QDialog):
         fixed = wire in self.editor.fixed_wires
         self.lock_button.setEnabled(wire is not None and not fixed and len(self.multi) == 1)
         self.rebuild_button.setEnabled(wire is not None and not locked and len(self.multi) == 1)
-        self.lock_button.setText("Protegida" if fixed else "Destravar" if locked else "Fixar trilha")
+        self.lock_button.setText("Protected" if fixed else "Unlock" if locked else "Lock trace")
         handmade = (self.selection and self.selection.kind == "via"
                     and self.selection.wire in self.editor.result.stats.get("manual_vias", ()))
         protected = bool(self.multi and any(w in self.editor.locks for w, _ in self.multi))
         if self.node is not None and wire is not None:
             protected |= bool(self.editor.handle_states(wire)[self.node])
         self.delete_button.setEnabled(not active and bool(handmade or (wire is not None and not protected)))
-        self.delete_button.setText("Tirar ponto" if self.node is not None else "Excluir")
+        self.delete_button.setText("Remove point" if self.node is not None else "Delete")
         self.apply_button.setEnabled(self.editor.dirty and self.validate is not None)
         self.check_button.setEnabled(self.validate is not None)
-        self.summary.setText(f"{len(self.editor.locks)} fixadas   ·   {len(self.editor.result.vias)} vias\n" +
-                             ("Rascunho alterado" if self.editor.dirty else "Sem alterações"))
+        self.summary.setText(f'{len(self.editor.locks)} locked   ·   {len(self.editor.result.vias)} vias\n' +
+                             ("Draft modified" if self.editor.dirty else "No changes"))
         self._describe(self.selection or self.snap)
         self.view.highlight()
 
     def _describe(self, hit):
         if len(self.multi) > 1:
-            self.net_value.setText(f"{len(self.multi)} trechos")
+            self.net_value.setText(f'{len(self.multi)} segments')
             self.net_value.setToolTip("")
             wires = {w for w, _ in self.multi}
-            self.net_detail.setText(f"{len(wires)} trilha(s) · {len(wires & self.editor.locks)} protegida(s)")
+            self.net_detail.setText(f'{len(wires)} trace(s) · {len(wires & self.editor.locks)} protected')
             return
         net = self.net if self.start is not None else hit.net if hit else None
         if net is None and self.navigator.pair:
@@ -735,36 +771,36 @@ class ManualDialog(QDialog):
             name = self._name(net)
             self.net_value.setToolTip(name)
             self.net_value.setText(self.net_value.fontMetrics().elidedText(name, Qt.ElideMiddle, 218))
-            self.net_detail.setText(f"Guia A → B   ·   {_mm(self.editor.width(net))} mm")
+            self.net_detail.setText(f'Guide A → B   ·   {_mm(self.editor.width(net))} mm')
             return
         if net is None:
             self.net_value.setText("—")
             self.net_value.setToolTip("")
-            self.net_detail.setText("Selecione uma rede na placa.")
+            self.net_detail.setText("Select a net on the board.")
             return
         label = self._name(net)
         self.net_value.setToolTip(label)
         self.net_value.setText(self.net_value.fontMetrics().elidedText(label, Qt.ElideMiddle, 218))
         if not hit:
-            detail = "Em traçado"
+            detail = "Routing"
         elif hit.kind == "pad":
             detail = self.pad_names.get(hit.wire) or f"Pad {hit.wire}"
             if any(hit.wire in pair for pair in self.inferred):
-                detail += " · par reconstruído"
+                detail += " · reconstructed pair"
         elif hit.kind == "via":
             detail = f"Via {hit.wire}"
         elif hit.kind == "fixed":
-            detail = "Cobre fixo"
+            detail = "Fixed copper"
         else:
-            detail = ("Trilha protegida" if hit.wire in self.editor.fixed_wires else
-                      "Trilha fixada" if hit.wire in self.editor.locks else f"Trilha {hit.wire} · trecho {hit.segment+1}")
+            detail = ("Protected trace" if hit.wire in self.editor.fixed_wires else
+                      "Locked trace" if hit.wire in self.editor.locks else f'Trace {hit.wire} · segment {hit.segment + 1}')
         if net >= 0:
             width = self.editor.width(net)
             if self.start is None and hit.kind == "trace":
                 width = drawn_width(self.board, net, hit.wire, self.editor.result.stats)
             detail += f"   ·   {_mm(width)} mm"
         if self.node is not None:
-            detail = f"Ponto {self.node+1} · " + ("móvel", "fixado", "terminal")[self.editor.handle_states(hit.wire)[self.node]]
+            detail = f'Point {self.node + 1} · ' + ("movable", "locked", "terminal")[self.editor.handle_states(hit.wire)[self.node]]
         self.net_detail.setText(detail)
 
     def set_mode(self, mode):
@@ -814,7 +850,7 @@ class ManualDialog(QDialog):
                 self._guide()
                 return
             if not pending:
-                self._message("Ajustando o empurrão. Solte para validar a posição ou use Esc para cancelar.")
+                self._message("Adjusting shove. Release to check the position or press Esc to cancel.")
             # Cheap regions sample continuously. For slow regions let the
             # pointer settle first, leaving Qt free to handle clicks and Esc.
             if self.drag.cost_ms > 40:
@@ -873,14 +909,14 @@ class ManualDialog(QDialog):
         point = self.snap.point if self.snap else self.cursor_mm
         if math.dist(point, self.start) < 1e-6:
             self.view.preview()
-            self._message("Mova a cruz e clique para fixar o próximo trecho.")
+            self._message("Move the crosshair and click to place the next segment.")
             return
         proposal = self.editor.draw(self.net, self.layer_index, self.start, point, **self._angles())
         self.view.preview(proposal)
         if proposal.ok:
             length = sum(math.dist(a, b) for pts in proposal.paths.values() for a, b in zip(pts, pts[1:]))
-            verb = "conectar à rede" if self.snap else "fixar o trecho"
-            self._message(f"{_mm(length)} mm   ·   Clique para {verb}.", _OK)
+            verb = "connect to the net" if self.snap else "place the segment"
+            self._message(f'{_mm(length)} mm   ·   Click to {verb}.', _OK)
         else:
             self._message(proposal.reason, _STOP)
 
@@ -910,17 +946,17 @@ class ManualDialog(QDialog):
                 d.checked = key
             proposal = d.proposal
             self.view.preview(proposal)
-            count = f"{len(proposal.paths)} de {limit} trilhas"
+            count = f'{len(proposal.paths)} of {limit} traces'
             if len(self.multi) > 1 or d.vertex is not None:
-                count = f"{len(proposal.paths)} trilha(s)"
+                count = f'{len(proposal.paths)} trace(s)'
             if not proposal.ok:
                 self._message(proposal.reason, _STOP)
             elif proposal.limited:
                 self._message(f"{proposal.reason}   ·   {count}", _WARNING)
             elif proposal.reason:
-                self._message(f"{proposal.reason}   ·   Solte para aplicar.", _OK)
+                self._message(f'{proposal.reason}   ·   Release to apply.', _OK)
             else:
-                self._message(f"{count}   ·   Solte para mover ou use Esc para cancelar.", _OK)
+                self._message(f'{count}   ·   Release to move or press Esc to cancel.', _OK)
             return
         self.snap = self._hit(pos, self.net)
         if self.start is not None and self.snap is None and self.shape.currentIndex() == 0:
@@ -956,15 +992,15 @@ class ManualDialog(QDialog):
         self.view.preview()
         self._controls()
         if state == 2 or wire in self.editor.locks:
-            self._message("Contato elétrico ou trilha protegida.", _INFO)
+            self._message("Electrical contact or protected trace.", _INFO)
         elif ctrl:
-            self._edit(self.editor.pin(wire, i), "Ponto liberado." if state else "Ponto fixado.",
+            self._edit(self.editor.pin(wire, i), "Point unlocked." if state else "Point locked.",
                        preserve_selection=True)
         elif state:
-            self._message("Ponto fixado. Use Ctrl + clique para liberar.", _WARNING)
+            self._message("Point locked. Ctrl + click to unlock.", _WARNING)
         else:
             self.drag = _Drag(self.selection, cursor, pos, vertex=i)
-            self._message("Arraste o ponto ou pressione Delete para simplificar sem cortar a trilha.")
+            self._message("Drag the point or press Delete to simplify without breaking the trace.")
         return True
 
     def insert_handle(self, pos):
@@ -983,7 +1019,7 @@ class ManualDialog(QDialog):
         self.multi = {(hit.wire, hit.segment)}
         self.selection, self.node = hit, hit.segment+1
         self._refresh()
-        self._message("Ponto criado. Arraste a bolinha ou use Ctrl + clique para fixar.", _OK)
+        self._message("Point added. Drag the handle or Ctrl + click to lock it.", _OK)
 
     def _selected_set(self, items):
         self._clear_selection()
@@ -998,9 +1034,9 @@ class ManualDialog(QDialog):
         self.view.preview()
         if self.multi:
             if not self.delete_button.isEnabled():
-                self._message("Há cobre protegido. Use Ctrl + clique para retirá-lo da seleção.", _WARNING)
+                self._message("Selection includes protected copper. Ctrl + click to deselect it.", _WARNING)
             else:
-                self._message(f"{len(self.multi)} trecho(s) · Arraste o grupo ou use Delete. Ctrl + clique ajusta a seleção.")
+                self._message(f'{len(self.multi)} segment(s) · Drag the group or press Delete. Ctrl + click changes the selection.')
         else:
             self._guide()
 
@@ -1020,11 +1056,11 @@ class ManualDialog(QDialog):
             if not self.board.can_route(hit.net, self.layer_index):
                 self._controls()
                 self.view.preview()
-                self._message("A política desta camada impede o traçado dessa rede.", _STOP)
+                self._message("Layer rules prevent routing this net here.", _STOP)
                 return
             self.start, self.net = hit.point, hit.net
             self._controls()
-            self._message("Clique para fixar. Botão direito para trocar de camada. Esc para encerrar.")
+            self._message("Click to place. Right-click to change layers. Esc to finish.")
             self.view.viewport().update()
             return
         self._select_segment(pos, hit, ctrl)
@@ -1048,7 +1084,7 @@ class ManualDialog(QDialog):
                 self._clear_selection()
                 self._controls()
                 self.view.preview()
-                self._message("Trilhas sobrepostas. Escolha a camada ativa para editar.", _WARNING)
+                self._message("Overlapping traces. Select the active layer to edit.", _WARNING)
                 return
         if not hit:
             previous = set(self.multi) if ctrl else set()
@@ -1067,32 +1103,32 @@ class ManualDialog(QDialog):
         self._controls()
         self.view.preview()
         if not hit:
-            self._message("Arraste para envolver os trechos completos da camada ativa.")
+            self._message("Drag the box around complete segments on the active layer.")
         elif hit.kind == "trace" and len(self.multi) > 1 and not self.delete_button.isEnabled():
-            self._message("O grupo contém cobre protegido.", _WARNING)
+            self._message("The group contains protected copper.", _WARNING)
         elif hit.kind == "trace" and hit.wire not in self.editor.locks:
             self.drag = _Drag(hit, self.cursor_mm, pos)
-            self._message("Arraste o grupo. Delete retira os trechos amarelos. Ctrl+Z desfaz." if len(self.multi)>1
-                          else "Pontos brancos são móveis, vermelhos fixos e azuis protegidos. Ctrl + clique alterna a trava.")
+            self._message("Drag the group. Delete removes yellow segments. Ctrl+Z undoes changes." if len(self.multi)>1
+                          else "White points can move, red points are locked and blue points are protected. Ctrl + click to toggle the lock.")
         elif hit.kind == "via":
-            self._message("Delete remove a via manual sem trechos ligados." if self.delete_button.isEnabled()
-                          else "A via não é uma origem. Inicie no pad de uma pendência.")
+            self._message("Delete removes a manually placed via with no attached segments." if self.delete_button.isEnabled()
+                          else "A via cannot be a starting point. Start at a pad with an open connection.")
         elif hit.kind == "trace" and hit.wire in self.editor.fixed_wires:
-            self._message("Trecho protegido pelo roteador. Selecione uma trilha livre.", _WARNING)
+            self._message("Segment protected by the router. Select an unlocked trace.", _WARNING)
         elif hit.kind == "trace":
-            self._message("Trilha fixada. Use L para destravar.", _WARNING)
+            self._message("Trace locked. Press L to unlock.", _WARNING)
         elif hit.kind == "pad" and self.mode == "move":
-            self._message("Pad fixo. Use T para traçar ou selecione um segmento da camada ativa.", _WARNING)
+            self._message("Fixed pad. Press T to route or select a segment on the active layer.", _WARNING)
         elif hit.kind == "pad":
-            self._message("Use Verificar DRC para atualizar as pendências dos planos."
+            self._message("Run DRC to update open plane connections."
                           if self.editor.origins.needs_check(hit.net) else
-                          "Pad sem pendência neste ponto. Para selecionar a trilha sob o pad, use M.", _WARNING)
+                          "This pad has no open connections. Press M to select the trace beneath it.", _WARNING)
         else:
-            self._message("Cobre fixo da placa. Abra o checkpoint editável do Astra para ajustar trilhas.", _WARNING)
+            self._message("Fixed board copper. Open the editable Astra checkpoint to adjust traces.", _WARNING)
 
     def _place(self, proposal, end, layer, finish=False):
         if not proposal.ok or not self.editor.commit(proposal):
-            self._message(proposal.reason or "Não foi possível fixar a proposta.", _STOP)
+            self._message(proposal.reason or "Could not place the proposed trace.", _STOP)
             return
         self.steps.append((self.start, self.layer_index))
         self.start = end
@@ -1101,8 +1137,8 @@ class ManualDialog(QDialog):
             self.start = self.net = None
             self.steps.clear()
         self._refresh()
-        self._message("Trecho conectado à rede. Confira a conectividade no DRC." if finish
-                      else "Trecho fixado. Continue o traçado ou use Esc para encerrar.", _OK)
+        self._message("Segment connected to the net. Run DRC to check connectivity." if finish
+                      else "Segment placed. Continue routing or press Esc to finish.", _OK)
 
     def release(self, pos):
         if self.box:
@@ -1122,12 +1158,12 @@ class ManualDialog(QDialog):
         self.view.preview()
         if proposal and proposal.ok:
             if not self.editor.commit(proposal):
-                self._message("A prévia mudou. Repita o movimento.", _STOP)
+                self._message("Preview changed. Repeat the move.", _STOP)
                 return
             self._clear_selection()
             self._refresh()
-            self._message((proposal.reason or "Limite de movimento atingido.") if proposal.limited
-                          else f"Movimento confirmado em {len(proposal.paths)} trilha(s).",
+            self._message((proposal.reason or "Movement limit reached.") if proposal.limited
+                          else f'Move confirmed for {len(proposal.paths)} trace(s).',
                           _WARNING if proposal.limited else _OK)
 
     def _layer_options(self):
@@ -1143,12 +1179,12 @@ class ManualDialog(QDialog):
         menu = QMenu(self)
         menu.setObjectName("layers")
         if self.start is not None:
-            menu.addSection("Inserir via e mudar de camada")
-            dimensions = menu.addAction(f"Ø {_mm(self.editor.diameter)} mm   ·   Furo {_mm(self.board.rules.via_drill)} mm")
+            menu.addSection("Insert via and change layer")
+            dimensions = menu.addAction(f'Ø {_mm(self.editor.diameter)} mm   ·   Drill {_mm(self.board.rules.via_drill)} mm')
             dimensions.setEnabled(False)
             menu.addSeparator()
         else:
-            menu.addSection("Camada de trabalho")
+            menu.addSection("Working layer")
         for i, title, allowed in self._layer_options():
             action = menu.addAction(title)
             action.setData(i)
@@ -1156,7 +1192,7 @@ class ManualDialog(QDialog):
         probe_actions = {}
         if self.start is not None:
             menu.addSeparator()
-            nearby = menu.addMenu("Sugerir via próxima")
+            nearby = menu.addMenu("Suggest nearby via")
             nearby.setObjectName("layers")
             for i, title, allowed in self._layer_options():
                 if allowed:
@@ -1181,18 +1217,14 @@ class ManualDialog(QDialog):
                               self.start, point, **self._angles())
         if not proposal:
             self.view.preview()
-            self._message("Nenhuma via válida nas posições testadas. Tente outro ponto ou camada.", _WARNING)
+            self._message("None of the tested via positions are valid. Try another point or layer.", _WARNING)
             return
         x, y = proposal.via.centre
         delta = math.dist(point, proposal.via.centre)
         self.view.preview(proposal)
         self.view.viewport().repaint()
-        text = (f"Camada de destino · {self.layer_name(layer)}\n"
-                f"Centro da via · X {_mm(x)}   Y {_mm(y)} mm\n"
-                f"Deslocamento em relação ao cursor · {_mm(delta)} mm\n\n"
-                "A verificação local aprovou a via e a chegada até ela. "
-                "O caminho até o próximo terminal ainda precisa ser traçado. Inserir a via?")
-        accepted = QMessageBox.question(self, "Via próxima · prévia", text,
+        text = (f'Destination layer · {self.layer_name(layer)}\nVia center · X {_mm(x)}   Y {_mm(y)} mm\nOffset from cursor · {_mm(delta)} mm\n\nThe local check approved the via and the route to it. The path to the next terminal still needs routing. Insert the via?')
+        accepted = QMessageBox.question(self, "Nearby via · preview", text,
                                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         # Only the exact preview can be committed. Moving the pointer or
         # changing the design invalidates that transaction.
@@ -1200,14 +1232,14 @@ class ManualDialog(QDialog):
         if accepted == QMessageBox.Yes:
             self._place(proposal, proposal.via.centre, layer)
         else:
-            self._message("Sugestão descartada. Continue o traçado.")
+            self._message("Suggestion discarded. Continue routing.")
 
     def change_layer(self, layer):
         if self.start is None:
             self.set_layer(layer)
             return
         if layer == self.layer_index or not self.board.can_route(self.net, layer):
-            self._message("Camada indisponível para esta rede.", _STOP)
+            self._message("Layer unavailable for this net.", _STOP)
             return
         point = self.snap.point if self.snap else self.cursor_mm
         self.editor._check.last_blocker = None
@@ -1236,14 +1268,14 @@ class ManualDialog(QDialog):
         hit = self.selection
         if self.start is not None or self.drag or len(self.multi) != 1 or not hit or hit.kind != "trace":
             return
-        label = "Trilha liberada." if hit.wire in self.editor.locks else "Trilha fixada."
+        label = "Trace unlocked." if hit.wire in self.editor.locks else "Trace locked."
         self._edit(self.editor.lock(hit.wire), label, preserve_selection=True)
 
     def rebuild(self):
         if self.drag or self.box or not self.rebuild_button.isEnabled():
             return
         hit = self.selection
-        self._edit(self.editor.rebuild(hit.wire, hit.segment), "Trecho reconstruído entre pontos fixos. Ctrl+Z desfaz.")
+        self._edit(self.editor.rebuild(hit.wire, hit.segment), "Segment rebuilt between fixed points. Ctrl+Z undoes changes.")
 
     def remove(self):
         hit = self.selection
@@ -1251,12 +1283,12 @@ class ManualDialog(QDialog):
             return
         if hit.kind == "trace":
             if self.node is not None:
-                self._edit(self.editor.vertex(hit.wire, self.node, self._movement()), "Ponto removido. Trilha preservada.")
+                self._edit(self.editor.vertex(hit.wire, self.node, self._movement()), "Point removed. Trace preserved.")
             else:
                 self._edit(self.editor.delete_many(self.multi),
-                           f"{len(self.multi)} trecho(s) excluído(s). Confira as pendências e valide o DRC.")
+                           f'{len(self.multi)} segment(s) deleted. Check open connections and run DRC.')
         elif hit.kind == "via":
-            self._edit(self.editor.delete_via(hit.wire), "Via excluída. Confira a conectividade.")
+            self._edit(self.editor.delete_via(hit.wire), "Via deleted. Check connectivity.")
 
     def back(self):
         if self.drag:
@@ -1268,19 +1300,19 @@ class ManualDialog(QDialog):
         elif self.editor.undo():
             self.start, self.layer_index = self.steps.pop()
             self._refresh()
-            self._message("Último passo removido.", _INFO)
+            self._message("Last step removed.", _INFO)
 
     def undo(self):
         self.stop()
         if self.editor.undo():
             self._refresh()
-            self._message("Operação desfeita.")
+            self._message("Operation undone.")
 
     def redo(self):
         self.stop()
         if self.editor.redo():
             self._refresh()
-            self._message("Operação refeita.")
+            self._message("Operation redone.")
 
     def check(self, apply=False):
         if self._validating or self.validate is None:
@@ -1298,16 +1330,16 @@ class ManualDialog(QDialog):
         if ok and apply:
             self.accept()
         elif not ok:
-            QMessageBox.warning(self, "Revisar o rascunho", text)
+            QMessageBox.warning(self, "Review draft", text)
         elif text:
-            QMessageBox.information(self, "DRC interno", text)
+            QMessageBox.information(self, "Internal DRC", text)
 
     def reject(self):
         if self._validating:
             return
         if self.editor.dirty:
-            discard = QMessageBox.question(self, "Descartar alterações?",
-                "Os trechos editados serão descartados. Sair do editor?",
+            discard = QMessageBox.question(self, "Discard changes?",
+                "Edited segments will be discarded. Exit the editor?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if discard != QMessageBox.Yes:
                 return

@@ -4,6 +4,7 @@ from traceback import format_exc
 
 from weaveengine import intensive40, manual_session30, saved_checkpoint
 from weaveengine.bounded import _counts
+from weaveengine.completion_source41 import can_recover_copper, is_dsn, supports_completion
 from weaveengine.execution import connection_counts, verified_connectivity
 from weaveengine.fabrication import assess_result, permits_result
 from weaveengine.resume import stamp_resume, verify_resume
@@ -71,7 +72,7 @@ class CompletionRun:
         with saved_checkpoint._locked(path.parent) as db:
             row = db.execute("SELECT owner FROM current WHERE id=1").fetchone()
             if not row or row[0] != self._owner or self._revision != _revision(path):
-                raise ValueError("Outra sessão alterou a placa. A revisão externa foi preservada.")
+                raise ValueError("Another session changed this board. Its revision was preserved.")
             verify_resume(self.source, checked[2], self._stamp)
             manual_session30.store_manual(self.source, checked)
             self._revision = _revision(path)
@@ -87,7 +88,7 @@ class CompletionRun:
                 or not stats.get("final_accepted") or not stats.get("final_drc_ok")
                 or valid <= self._valid or total != self._total
                 or (valid, total) != (stats["routed"], stats["connections"])):
-            raise ValueError("O ganho não corresponde aos grupos de cobre validados.")
+            raise ValueError("The gain does not match the verified copper groups.")
         manual_session30.require_saved_contacts(self._groups, groups, design.net_names)
         if self._stop():
             raise intensive40.StopWork
@@ -103,13 +104,17 @@ class CompletionRun:
     def _observe(self, row):
         stage = row["stage"]
         if stage == "target":
-            self._report("progress", f"Alvo {row['job']} · {row['net']} · {row['src']} → {row['dst']}",
+            self._report("progress", f"Target {row['job']} · {row['net']} · {row['src']} → {row['dst']}",
                          job=row["job"], net=row["net"], workers=row["workers"])
         elif stage == "audit":
-            self._report("progress", "Conferindo contatos, planos e DRC da ligação.",
+            label = ("Checking contacts and design rules in the SES." if is_dsn(self.source)
+                     else "Checking contacts, planes and design rules.")
+            self._report("progress", label,
                          job=row["job"], lane=row["lane"])
+        elif stage == "rejected":
+            self._report("rejected", row["reason"], job=row["job"], lane=row["lane"])
         elif stage == "accepted":
-            self._report("accepted", f"{row['net']} · mais {row['gain']} ligação(ões) validada(s).",
+            self._report("accepted", f"{row['net']} · +{row['gain']} verified.",
                          job=row["job"], gain=row["gain"], lane=row["lane"], net=row["net"])
         elif stage == "complete":
             self._reason = row["reason"]
@@ -121,10 +126,13 @@ class CompletionRun:
         self._valid = self._initial = stats.get("routed", 0)
         self._total = stats.get("connections", 0)
         if (c.stage != "search" or self._valid >= self._total or result.violations
-                or result.native_proof is not None or not result.board.native_easyeda
+                or result.native_proof is not None or not can_recover_copper(result)
+                or (not result.board.native_easyeda and not is_dsn(self.source))
+                or (result.board.native_easyeda and is_dsn(self.source))
+                or (self.source is not None and not supports_completion(self.source, settings))
                 or settings.ignore_keepouts or settings.native_plane_validation
                 or stats.get("native_validation_required") or stats.get("memory_safety")
-                or getattr(self.source, "redo", False) or getattr(self.source, "study_folder", None)
+                or stats.get("resource_limited")
                 or (c.limits.connection_percent and 100 * self._valid / self._total >= c.limits.connection_percent)):
             return result
         self._deadline = c.clock() + min(86400., 60. * settings.completude_minutos)
@@ -133,26 +141,30 @@ class CompletionRun:
         if self._stop():
             return result
         self._reason, self._jobs = "tempo", 0
-        self._report("started", "Recuperação intensiva · conferindo o melhor cobre da busca.")
+        self._report("started", "Intensive recovery · verifying the best routing so far.")
         try:
             if self._owner:
-                self._stamp = stamp_resume({}, None, self.source, settings)
+                # Keep the identity captured before the search. A replacement
+                # DSN must never inherit the old board's recovered geometry.
+                self._stamp = (getattr(saved_checkpoint.publisher(), "identity", None)
+                               or stamp_resume({}, None, self.source, settings))
+                verify_resume(self.source, settings, self._stamp)
                 self._revision = _revision(manual_session30.manual_file(self.source))
             seed = _detached(result)
             measured, dfm = assess_result(design, seed, settings, want)
             if not permits_result(seed, measured, dfm):
-                raise ValueError("A base não foi aprovada pelo DRC de saída.")
+                raise ValueError("The starting layout failed export DRC.")
             seed.stats.update(final_accepted=True, final_drc_ok=True, dfm=dfm)
             self._groups = verified_connectivity(seed)
             if connection_counts(self._groups) != (self._valid, self._total):
-                raise ValueError("A contagem da base mudou na conferência do cobre.")
+                raise ValueError("The starting count changed during copper verification.")
             # Keep the old groups if present so intensive40 checks them too.
             seed.stats.setdefault("checkpoint_pad_groups", self._groups)
             seconds = self._deadline - c.clock()
             if seconds > 0 and not self._stop():
                 intensive40.run((design, seed, settings, want), seconds, self._save, self._observe,
                                 self._stop, parallel=min(3, max(1, settings.effective_workers())),
-                                neck=bool(settings.narrow_to_reach and settings.recuperacao_local
+                                neck=bool(seed.board.native_easyeda and settings.narrow_to_reach and settings.recuperacao_local
                                           and settings.fabrication_profile == "jlcpcb"), push=True)
             if c.reason == "connection_target":
                 self._reason = c.reason
@@ -162,10 +174,10 @@ class CompletionRun:
                 self._reason = "tempo"
         except Exception as exc:
             self._reason = "erro"
-            self._report("error", f"Recuperação interrompida. Último cobre aprovado preservado. {exc}",
+            self._report("error", f"Recovery stopped. The last verified layout was preserved. {exc}",
                          trace=format_exc())
         gain = self._valid - self._initial
-        self._report("finished", f"Recuperação encerrada · {self._valid}/{self._total} válidas · +{gain}.",
+        self._report("finished", f"Recovery complete · {self._valid}/{self._total} verified · +{gain}.",
                      gain=gain, reason=self._reason, jobs=self._jobs)
         self._deadline = None
         if not self.gained:
@@ -174,6 +186,8 @@ class CompletionRun:
         self._best.stats["completion41"] = dict(initial=self._initial, valid=self._valid, gain=gain,
                                                  jobs=self._jobs, reason=self._reason)
         out = _detached(self._best)
+        if not out.board.native_easyeda:
+            return out  # DSN finishing uses polylines, never the old topology.
         gates = stats.get("_finish_gates") or (result.kept or {}).get("geometry_gates")
         if gates:
             out.stats["_finish_gates"] = gates
@@ -196,7 +210,7 @@ class CompletionRun:
             if gates := seed.stats.get("_finish_gates"):
                 result.stats["_finish_gates"] = gates
         except Exception as exc:
-            self._report("error", f"Malha de acabamento indisponível. Cobre recuperado preservado. {exc}",
+            self._report("error", f"Finishing mesh unavailable. Recovered copper preserved. {exc}",
                          trace=format_exc())
 
     def finalize(self, result, design, want):
@@ -206,22 +220,24 @@ class CompletionRun:
         try:
             if (result.violations or not result.stats.get("final_accepted")
                     or not result.stats.get("final_drc_ok") or result.native_proof is not None):
-                raise ValueError("O acabamento não passou na validação final.")
+                raise ValueError("Finishing failed final validation.")
             final = _detached(result)
+            if not final.board.native_easyeda:
+                manual_session30._check_dsn_draft(design, self._best, final, self.settings)
             measured, dfm = assess_result(design, final, self.settings, want)
             if not permits_result(final, measured, dfm):
-                raise ValueError("O acabamento não passou no DRC de saída.")
+                raise ValueError("Finishing failed export DRC.")
             groups = verified_connectivity(final)
             expected = {net: frozenset(frozenset(group) for group in parts)
                         for net, parts in self._groups.items()}
             if groups != expected:
-                raise ValueError("O acabamento alterou os grupos elétricos recuperados.")
+                raise ValueError("Finishing changed the recovered electrical groups.")
             _counts(final, groups)
             final.stats.update(manual30=True, checkpoint_pad_groups=self._groups, dfm=dfm,
                                completion41=self._best.stats["completion41"])
             self._publish((design, final, self.settings, want))
             return final
         except Exception as exc:
-            self._report("error", f"Última recuperação validada mantida sem o acabamento. {exc}",
+            self._report("error", f"Kept the last verified recovery before finishing. {exc}",
                          trace=format_exc())
             return _detached(self._best)

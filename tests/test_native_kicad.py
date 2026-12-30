@@ -126,7 +126,7 @@ def test_mismatched_pad_position_rejected_without_touching_original(native_board
     design, result, source, settings, want, region = native_board
     design.board.pads[0].anchor = (design.board.pads[0].centre[0] + 1, design.board.pads[0].centre[1])
     before = digest(source)
-    with pytest.raises(ValueError, match="posição diferente"):
+    with pytest.raises(ValueError, match="different position"):
         native_kicad.export_native(design, result, source, tmp_path / "mismatch", settings, want, [region], kicad_tools)
     assert digest(source) == before and not (tmp_path / "mismatch").exists()
 
@@ -140,7 +140,7 @@ def test_cli_failure_does_not_publish_partial_directory(native_board, kicad_tool
             return 99, "", "simulated DRC failure"
         return real_run(args, timeout, cancel)
     monkeypatch.setattr(native_kicad, "_run", fail_cli)
-    with pytest.raises(ValueError, match="código 99"):
+    with pytest.raises(ValueError, match="code 99"):
         native_kicad.export_native(design, result, source, tmp_path / "failure", settings, want, [region], kicad_tools)
     assert digest(source) == before and not (tmp_path / "failure").exists()
     assert not list(tmp_path.glob(".weaveengine-native-*"))
@@ -149,7 +149,7 @@ def test_cli_failure_does_not_publish_partial_directory(native_board, kicad_tool
 def test_existing_destination_and_cancellation_preserve_source(native_board, kicad_tools, tmp_path):
     design, result, source, settings, want, region = native_board
     before = digest(source)
-    with pytest.raises(ValueError, match="pasta nova"):
+    with pytest.raises(ValueError, match="new folder"):
         native_kicad.export_native(design, result, source, tmp_path, settings, want, [region], kicad_tools)
     with pytest.raises(native_kicad.NativeExportCancelled):
         native_kicad.export_native(design, result, source, tmp_path / "cancel", settings, want, [region], kicad_tools, cancel=lambda: True)
@@ -162,7 +162,7 @@ def test_changed_or_added_source_files_require_reimport(native_board, kicad_tool
     path = source.with_suffix(suffix)
     path.write_text(path.read_text() + "\n" if path.exists() else "{}")
     before = digest(source)
-    with pytest.raises(ValueError, match="mud.*desde"):
+    with pytest.raises(ValueError, match="changed since"):
         native_kicad.export_native(design, result, source, tmp_path / "changed", settings, want, [region], kicad_tools)
     assert not (tmp_path / "changed").exists() and digest(source) == before
 
@@ -174,7 +174,7 @@ def test_stale_dsn_pad_size_before_hash_capture_is_rejected(native_board, kicad_
     clearance, edge, _ = settings.apply_rules(design)
     result = Result(design.board, [], {}, {}, {}, {}, [], [1])
     before = digest(source)
-    with pytest.raises(ValueError, match="Geometria do pad"):
+    with pytest.raises(ValueError, match="Pad geometry"):
         native_kicad.export_native(design, result, source, tmp_path / "stale", settings, (clearance, edge), [region], kicad_tools)
     assert not (tmp_path / "stale").exists() and digest(source) == before
 

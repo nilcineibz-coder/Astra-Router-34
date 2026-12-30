@@ -41,6 +41,9 @@ def _trial(editor):
 
 def _mobile(editor, wire):
     stats = editor.result.stats
+    if not editor.board.native_easyeda and editor.result.wire_net.get(wire) in editor.board.plane_nets:
+        # A DSN carries zone outlines, not an audited refill after a shove.
+        return False
     return (editor._movable(wire) and not editor.result.teardrops.get(wire)
             and not any(wire in stats.get(key, ()) for key in
                         ("manual_pins", "regional_wires", "humanization_widths", "fanout_wires", "local_necks")))

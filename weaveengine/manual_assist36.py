@@ -92,20 +92,20 @@ class PendingNavigator(QFrame):
         layout.setContentsMargins(12, 14, 12, 12)
         layout.setSpacing(7)
         header = QHBoxLayout()
-        header.addWidget(dialog._label("PENDÊNCIAS", "section"))
+        header.addWidget(dialog._label("OPEN CONNECTIONS", "section"))
         header.addStretch()
         self.count = dialog._label("", "tip")
         header.addWidget(self.count)
         layout.addLayout(header)
         self.search = _Search()
-        self.search.setPlaceholderText("Rede, componente ou pad")
+        self.search.setPlaceholderText("Net, component or pad")
         self.search.setClearButtonEnabled(True)
-        self.search.setToolTip("Combine termos com espaços. Use # seguido do identificador do pad.")
+        self.search.setToolTip("Separate search terms with spaces. Use # followed by the pad ID.")
         self.search.textChanged.connect(lambda: self._filter(search=True))
         self.search.returnPressed.connect(lambda: self.advance(1))
         self.search.leave.connect(dialog.view.setFocus)
         layout.addWidget(self.search)
-        self.stale = dialog._label("Planos desatualizados. Use Verificar DRC para renovar seus pares.", "tip", True)
+        self.stale = dialog._label("Planes are out of date. Click Run DRC to refresh the pairs.", "tip", True)
         self.stale.setStyleSheet("color:#ffca69")
         layout.addWidget(self.stale)
         self.list = QListWidget()
@@ -116,8 +116,8 @@ class PendingNavigator(QFrame):
         self.list.setFocusPolicy(Qt.NoFocus)
         layout.addWidget(self.list, 1)
         nav = QHBoxLayout()
-        self.prev = dialog._button("Anterior", lambda: self.advance(-1), "Shift+F3 · Pendência anterior")
-        self.next = dialog._button("Próxima", lambda: self.advance(1), "F3 · Próxima pendência")
+        self.prev = dialog._button("Previous", lambda: self.advance(-1), "Shift+F3 · Previous open connection")
+        self.next = dialog._button("Next", lambda: self.advance(1), "F3 · Next open connection")
         nav.addWidget(self.prev)
         nav.addWidget(self.next)
         layout.addLayout(nav)
@@ -126,13 +126,13 @@ class PendingNavigator(QFrame):
         layout.addWidget(self.status)
         zoom = QHBoxLayout()
         self.zoom = []
-        for label, tip, end in (("A", "Ver primeiro pad", 0), ("Ver par", "Ver os dois pads", None),
-                                ("B", "Ver segundo pad", 1)):
+        for label, tip, end in (("A", "First pad", 0), ("Show pair", "Show both pads", None),
+                                ("B", "Second pad", 1)):
             button = dialog._button(label, lambda i=end: self.show_target(i), tip)
             self.zoom.append(button)
             zoom.addWidget(button)
         layout.addLayout(zoom)
-        self.only = QCheckBox("Só a guia selecionada")
+        self.only = QCheckBox("Selected guide only")
         self.only.setChecked(True)
         self.only.toggled.connect(dialog.view.viewport().update)
         layout.addWidget(self.only)
@@ -158,9 +158,9 @@ class PendingNavigator(QFrame):
             key = tuple(sorted((a.pad_id, b.pad_id)))
             net = dlg._name(n)
             pins = f"{self._caption(a)}  →  {self._caption(b)}"
-            kind = "Inferida" if (a.pad_id, b.pad_id) in dlg.inferred else "Original"
+            kind = "Inferred" if (a.pad_id, b.pad_id) in dlg.inferred else "Original"
             length = f"{dist(a.centre, b.centre):.2f}".replace(".", ",")
-            info = f"{kind} · {length} mm em linha reta"
+            info = f'{kind} · {length} mm straight-line distance'
             search = f"{net} {pins} #{key[0]} #{key[1]} {kind}".casefold()
             self._rows[key] = ((n, a, b), net, pins, info, search)
         self._filter()
@@ -187,7 +187,7 @@ class PendingNavigator(QFrame):
         else:
             self._resume = 0 if search else max(old, 0)
             self.target = None
-        self.count.setText(f"{len(self._keys)} de {len(self._rows)}")
+        self.count.setText(f'{len(self._keys)} of {len(self._rows)}')
         self.controls()
         self.dlg.view.viewport().update()
         self.dlg.view.highlight()
@@ -206,8 +206,8 @@ class PendingNavigator(QFrame):
             _, _, pins, info, _ = self._rows[self.target]
             self.status.setText(f"{pins}\n{info}")
         else:
-            self.status.setText("Selecione uma ligação ou use F3." if self._keys else
-                                "Nenhum par no filtro." if self._rows else "Nenhum par disponível.")
+            self.status.setText("Select a connection or press F3." if self._keys else
+                                "No matching pair." if self._rows else "No pair available.")
 
     def _open(self, row):
         if self.dlg.start is not None or self.dlg.drag or self.dlg.box or not 0 <= row < len(self._keys):
@@ -255,9 +255,9 @@ class PendingNavigator(QFrame):
         frame(dlg.view, [p.centre for p in pads])
         dlg.view.setFocus()
         if not available:
-            dlg._message("Nenhuma camada de sinal permitida neste terminal. Confira as regras e os planos.")
+            dlg._message("No signal layer is allowed at this terminal. Check the rules and planes.")
         elif dlg.start is None:
-            dlg._message("Clique no pad com círculo verde para iniciar. F3 avança até a próxima pendência.")
+            dlg._message("Click the pad with a green circle to start. Press F3 for the next open connection.")
 
 
 def nearby_via(editor, net, layer, target_layer, start, point, alternate=False, free=False):

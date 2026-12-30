@@ -24,5 +24,5 @@ def test_bottom_rotation_and_pad_selection(app):
     point=view.view.mapFromScene(view.items_by_pad[0].scenePos())
     QTest.mouseClick(view.view.viewport(), Qt.LeftButton, Qt.NoModifier, point)
     assert view.part_box.currentText()=="J7"
-    assert "pino 7" in view.detail.text() and "rede GND" in view.detail.text()
+    assert "pin 7" in view.detail.text() and "net GND" in view.detail.text()
     view.close()

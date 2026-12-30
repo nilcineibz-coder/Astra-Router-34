@@ -29,10 +29,10 @@ class NativeDeadlineExceeded(NativeExportCancelled):
 def budget_cancel(cancel=None, deadline=None):
     """Compose cancellation with one absolute deadline, never a renewed budget."""
     if deadline is not None and (type(deadline) not in (int, float) or not math.isfinite(deadline)):
-        raise ValueError("O prazo nativo deve ser um instante monotônico finito")
+        raise ValueError("The native deadline must be a finite monotonic timestamp")
     def stopped():
         if deadline is not None and time.monotonic() >= deadline:
-            raise NativeDeadlineExceeded("A validação nativa excedeu o prazo da fase; checkpoint não admitido")
+            raise NativeDeadlineExceeded("Native validation exceeded the phase deadline. Checkpoint rejected")
         return cancel is not None and (cancel() if callable(cancel) else cancel.is_set())
     return stopped
 
@@ -46,15 +46,15 @@ def _source_revision(source, provenance):
     expected = provenance.get("source_sha256")
     related = provenance.get("source_related_sha256")
     if not expected or not isinstance(related, dict) or any(suffix not in related for suffix in (".kicad_pro", ".kicad_dru")):
-        raise ValueError("Reabra o DSN com a placa KiCad e suas regras ao lado antes de exportar uma cópia nativa")
+        raise ValueError("Reopen the DSN with the KiCad board and its rules in the same folder before exporting a native copy")
     actual = {str(source): _hash(source)}
     if actual[str(source)] != expected:
-        raise ValueError("A placa KiCad mudou desde a importação do DSN; reabra e roteie a revisão atual")
+        raise ValueError("The KiCad board has changed since DSN import. Reopen and route the current revision")
     for suffix in (".kicad_pro", ".kicad_dru"):
         path = source.with_suffix(suffix)
         actual[str(path)] = _hash(path) if path.is_file() else None
         if actual[str(path)] != related[suffix]:
-            raise ValueError(f"As regras {suffix} mudaram desde a importação do DSN; reabra o projeto")
+            raise ValueError(f"The {suffix} rules have changed since DSN import. Reopen the project")
     return actual
 
 
@@ -65,7 +65,7 @@ def _hash(path):
 
 def _cancelled(cancel):
     if cancel is not None and (cancel() if callable(cancel) else cancel.is_set()):
-        raise NativeExportCancelled("Exportação nativa cancelada; a placa original foi preservada")
+        raise NativeExportCancelled("Native export canceled. The original board is unchanged")
 
 
 def _run(args, timeout, cancel):
@@ -82,7 +82,7 @@ def _run(args, timeout, cancel):
                 return process.returncode, stdout, stderr
             except subprocess.TimeoutExpired:
                 if time.monotonic() - started >= timeout:
-                    raise ValueError(f"KiCad excedeu o tempo máximo de {timeout:g} segundos")
+                    raise ValueError(f"KiCad exceeded the {timeout:g}-second time limit")
     finally:
         if process.poll() is None:
             process.kill()
@@ -92,57 +92,57 @@ def _run(args, timeout, cancel):
 def _tools(overrides):
     options = dict(overrides or {})
     if set(options) - {"python", "cli", "timeout"}:
-        raise ValueError("Opções desconhecidas para as ferramentas KiCad")
+        raise ValueError("Unknown options for the KiCad tools")
     cli = options.get("cli") or shutil.which("kicad-cli")
     if not cli and os.name == "nt":
         installations = sorted((Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "KiCad").glob("*/bin/kicad-cli.exe"),
                                key=lambda path: tuple(int(part) for part in re.findall(r"\d+", path.parent.parent.name)), reverse=True)
         cli = str(installations[0]) if installations else None
     if not cli or not Path(cli).is_file():
-        raise ValueError("Instale o KiCad com kicad-cli para exportar uma cópia nativa")
+        raise ValueError("Install KiCad with kicad-cli to export a native copy")
     python = options.get("python")
     if not python:
         sibling = Path(cli).with_name("python.exe" if os.name == "nt" else "python3")
         python = str(sibling) if sibling.is_file() else shutil.which("python3")
     if not python or not Path(python).is_file():
-        raise ValueError("Python do KiCad com pcbnew não foi encontrado")
+        raise ValueError("Could not find a KiCad Python installation with pcbnew")
     timeout = options.get("timeout", 180.0)
     if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
-        raise ValueError("O tempo máximo das ferramentas KiCad deve ser positivo e finito")
+        raise ValueError("The time limit for KiCad tools must be finite and positive")
     return dict(cli=str(cli), python=str(python), timeout=float(timeout))
 
 
 def _regions(board, regions):
     if not isinstance(regions, (list, tuple)):
-        raise ValueError("As regiões nativas devem ser uma lista")
+        raise ValueError("Native regions must be a list")
     output = []
     for row in regions:
         if not isinstance(row, dict) or set(row) - {"layer", "net", "outline", "holes", "priority", "connection"}:
-            raise ValueError("Região nativa inválida ou com campos desconhecidos")
+            raise ValueError("Invalid native region or unknown fields")
         if row.get("layer") not in board.layers + board.unrouted:
-            raise ValueError(f"Camada desconhecida na região: {row.get('layer')}")
+            raise ValueError(f"Unknown layer in region: {row.get('layer')}")
         if row.get("net") not in board.net_names.values():
-            raise ValueError(f"Rede desconhecida na região: {row.get('net')}")
+            raise ValueError(f"Unknown net in region: {row.get('net')}")
         matches = [net for net, name in board.net_names.items() if name == row["net"]]
         if len(matches) != 1:
-            raise ValueError(f"Rede ambígua na região: {row['net']}")
+            raise ValueError(f"Ambiguous net in region: {row['net']}")
         policy = board.layer_constraints.get((board.layers + board.unrouted).index(row["layer"]))
         if policy and (matches[0] in policy.forbidden_nets or (policy.allowed_nets and matches[0] not in policy.allowed_nets)):
-            raise ValueError(f"A política da camada {row['layer']} não permite a rede {row['net']}")
+            raise ValueError(f"The policy for layer {row['layer']} does not allow net {row['net']}")
         priority = row.get("priority", 0)
         if type(priority) is not int or not 0 <= priority <= 2147483647:
-            raise ValueError("Prioridade da região deve ser um inteiro não negativo")
+            raise ValueError("Region priority must be a nonnegative integer")
         connection = row.get("connection", "thermal")
         if connection not in ("thermal", "solid"):
-            raise ValueError("Conexão da região deve ser thermal ou solid")
+            raise ValueError("Region connection must be thermal or solid")
         def ring(points):
             if not isinstance(points, (list, tuple)) or len(points) < 3:
-                raise ValueError("O contorno da região precisa de pelo menos três pontos")
+                raise ValueError("The region outline needs at least three points")
             result = []
             for pair in points:
                 if not isinstance(pair, (list, tuple)) or len(pair) != 2 or any(
                         type(value) not in (int, float) or not math.isfinite(value) for value in pair):
-                    raise ValueError("Coordenadas inválidas na região nativa")
+                    raise ValueError("Invalid coordinates in native region")
                 result.append([float(pair[0]), float(pair[1])])
             if result[0] == result[-1]:
                 result.pop()
@@ -150,13 +150,13 @@ def _regions(board, regions):
         outline = ring(row.get("outline"))
         holes = row.get("holes", [])
         if not isinstance(holes, (list, tuple)):
-            raise ValueError("Os recortes da região devem ser uma lista de contornos")
+            raise ValueError("Region cutouts must be a list of outlines")
         holes = [ring(points) for points in holes]
         shape = Polygon(outline, holes)
         if not shape.is_valid or shape.is_empty or shape.area <= 0:
-            raise ValueError("A região nativa possui contorno cruzado, degenerado ou recorte inválido")
+            raise ValueError("The native region has a self-intersecting or degenerate outline, or an invalid cutout")
         if not board.outline.buffer(1e-6).covers(shape):
-            raise ValueError("A região nativa ultrapassa o contorno da placa")
+            raise ValueError("The native region extends beyond the board outline")
         output.append(dict(layer=row["layer"], net=row["net"], outline=outline, holes=holes,
                            priority=priority, connection=connection))
     return output
@@ -175,11 +175,11 @@ def _check_dsn_pair(design, fresh_path):
     current = read_dsn(str(fresh_path), layers=list(design.board.layers))
     before, after = design.board, current.board
     if set(before.layers + before.unrouted) != set(after.layers + after.unrouted):
-        raise ValueError("As camadas físicas do DSN diferem da placa KiCad atual")
+        raise ValueError("The physical layers in the DSN differ from those on the current KiCad board")
     def same_shape(first, second):
         return first.buffer(.002).covers(second) and second.buffer(.002).covers(first)
     if not same_shape(before.outline, after.outline):
-        raise ValueError("O contorno da placa mudou desde a exportação do DSN")
+        raise ValueError("The board outline has changed since DSN export")
     def groups(project):
         board = project.board
         layers = board.layers + board.unrouted
@@ -191,24 +191,24 @@ def _check_dsn_pair(design, fresh_path):
         return grouped
     expected, actual = groups(design), groups(current)
     if set(expected) != set(actual):
-        raise ValueError("Pads, redes ou camadas dos pads diferem entre o DSN e a placa KiCad atual")
+        raise ValueError("Pads, nets or pad layers differ between the DSN and the current KiCad board")
     for key, shapes in expected.items():
         choices = list(actual[key])
         if len(choices) != len(shapes):
-            raise ValueError(f"Quantidade de pads mudou desde o DSN: {key[0]}")
+            raise ValueError(f"Pad count has changed since DSN export: {key[0]}")
         for shape in shapes:
             match = next((i for i, candidate in enumerate(choices) if same_shape(shape, candidate)), None)
             if match is None:
-                raise ValueError(f"Geometria do pad difere da placa KiCad atual: {key[0]}")
+                raise ValueError(f"Pad geometry differs from the current KiCad board: {key[0]}")
             choices.pop(match)
     components = {component.reference: component for component in current.board.components}
     if set(components) != {component.reference for component in before.components}:
-        raise ValueError("Os componentes do DSN diferem da placa KiCad atual")
+        raise ValueError("The components in the DSN differ from those on the current KiCad board")
     for component in before.components:
         other = components[component.reference]
         angle = (component.rotation - other.rotation + 180) % 360 - 180
         if component.side != other.side or abs(angle) > .001 or math.dist((component.x, component.y), (other.x, other.y)) > .002:
-            raise ValueError(f"Posição, rotação ou lado do componente difere do DSN: {component.reference}")
+            raise ValueError(f"Component position, rotation or side differs from the DSN: {component.reference}")
     return dict(pads=sum(map(len, expected.values())), components=len(components), tolerance_mm=.002, fresh_dsn_sha256=_hash(fresh_path))
 
 
@@ -257,7 +257,7 @@ def _fixed_ids(source, design):
                        and layer in item["layers"] and item["via"] == obstacle.via
                        and obstacle.shape.buffer(.002).covers(item["shape"])]
             if not matches or not unary_union([item["shape"] for item in matches]).buffer(.002).covers(obstacle.shape):
-                raise ValueError(f"Cobre fixo do DSN não corresponde à placa KiCad: rede {design.net_names.get(obstacle.net_id)}, camada {layer}")
+                raise ValueError(f"Fixed DSN copper differs from KiCad on net {design.net_names.get(obstacle.net_id)}, layer {layer}")
             protected.update(item["uuid"] for item in matches)
     return sorted(protected)
 
@@ -273,16 +273,16 @@ def _policies(board):
 def _final_fill_check(board_path, design, settings, verified):
     """Measure the saved, freshly refilled copper; configured minima are not evidence."""
     if settings.fabrication_profile != "jlcpcb":
-        return dict(violations=[], coverage_issues=[], scope="Perfil original; limites JLCPCB não aplicados")
+        return dict(violations=[], coverage_issues=[], scope="Original profile. JLCPCB limits do not apply")
     import shapely
     from weaveengine.io.kicad import read_kicad
     from weaveengine.fabrication import limits
     native = read_kicad(str(board_path.with_suffix(".dsn")))
     if native is None:
-        return dict(violations=[], coverage_issues=["Não foi possível ler o cobre preenchido final"])
+        return dict(violations=[], coverage_issues=["Could not read the final copper fill"])
     issues = list(native.fill_status.get("issues", []))
     if native.fill_status.get("skipped_polygons") or native.fill_status.get("unfilled_zones"):
-        issues.append("Parte dos planos finais não possui preenchimento interpretado")
+        issues.append("Could not interpret the fill for some final planes")
     threshold = limits(settings, len(design.board.layers + design.board.unrouted)).mask_to_track
     by_layer = {}
     for net, canonical, shape in native.fills:
@@ -310,7 +310,7 @@ def _final_fill_check(board_path, design, settings, verified):
     return dict(violations=violations, coverage_issues=issues, fill_islands=len(native.fills),
                 mask_to_foreign_fill_min_mm=smallest if math.isfinite(smallest) else None,
                 mask_to_foreign_fill_required_mm=threshold, checked_mask_apertures=len(openings),
-                measurement="Polígonos de cobre salvos após refill e aberturas nativas de máscara; erro de aproximação até 0,001 mm para fora")
+                measurement="Copper polygons saved after refill and native solder mask openings. Outward approximation error up to 0.001 mm")
 
 
 def _worker(stage, tools, payload, cancel):
@@ -323,10 +323,10 @@ def _worker(stage, tools, payload, cancel):
     with (stage / "kicad-worker.log").open("a", encoding="utf-8") as log:
         log.write(stdout + stderr)
     if not response.is_file():
-        raise ValueError("O Python do KiCad não respondeu: " + (stderr or stdout)[-1000:])
+        raise ValueError("KiCad Python did not respond: " + (stderr or stdout)[-1000:])
     data = json.loads(response.read_text(encoding="utf-8"))
     if code or not data.get("ok"):
-        raise ValueError(data.get("error", "A importação nativa falhou") + "\n" + data.get("trace", ""))
+        raise ValueError(data.get("error", "Native import failed") + "\n" + data.get("trace", ""))
     return data
 
 
@@ -339,7 +339,7 @@ def _project_rules(path, rules, settings):
     classes = net_settings.setdefault("classes", [])
     defaults = [row for row in classes if row.get("name") == "Default"]
     if len(defaults) > 1:
-        raise ValueError("O projeto KiCad possui classes Default duplicadas")
+        raise ValueError("The KiCad project contains duplicate Default classes")
     if not defaults:
         defaults = [{"name": "Default"}]
         classes.append(defaults[0])
@@ -360,7 +360,7 @@ def _project_rules(path, rules, settings):
                         "solder_mask_to_copper_clearance": .09}.items():
         previous = minimums.get(name, 0)
         if type(previous) not in (int, float) or not math.isfinite(previous) or previous < 0:
-            raise ValueError(f"Regra global inválida no projeto KiCad: {name}")
+            raise ValueError(f"Invalid global rule in the KiCad project: {name}")
         minimums[name] = max(previous, value)
         if minimums[name] != previous:
             changes.append(dict(rule=name, before=previous, after=minimums[name]))
@@ -386,11 +386,11 @@ def export_native(design, result, source_pcb, destination_dir, settings, want, r
     settings.validate()
     source, destination = Path(source_pcb).resolve(), Path(destination_dir).resolve()
     if not source.is_file() or source.suffix.lower() != ".kicad_pcb":
-        raise ValueError("Selecione a placa KiCad original correspondente ao DSN")
+        raise ValueError("Select the original KiCad board that matches the DSN")
     if destination.exists():
-        raise ValueError("Escolha uma pasta nova para preservar o projeto original e as exportações anteriores")
+        raise ValueError("Choose a new folder to preserve the original project and previous exports")
     if not destination.parent.is_dir():
-        raise ValueError("A pasta pai do destino não existe")
+        raise ValueError("The parent folder of the destination does not exist")
     source_hashes = _source_revision(source, design.board.native_fill_status)
     selected_tools = _tools(tools)
     native_regions = _regions(result.board, regions)
@@ -403,7 +403,7 @@ def export_native(design, result, source_pcb, destination_dir, settings, want, r
         if on_event:
             on_event(dict(stage=name, text=text))
     try:
-        event("preflight", "Validando a sessão e preparando uma cópia do projeto")
+        event("preflight", "Validating the session and preparing a project copy")
         for path in originals:
             shutil.copy2(path, stage / path.name)
         board_path = stage / source.name
@@ -425,21 +425,21 @@ def export_native(design, result, source_pcb, destination_dir, settings, want, r
                 if not pad.is_via:
                     name = re.sub(r"@\d+$", "", pad.name)
                     pad_rules[name] = max(pad_rules.get(name, 0), rules.apart(pad.clearance) + (.002 if pad.mask_layers else 0))
-        event("import", "Conferindo pads e importando trilhas, vias e regiões na cópia KiCad")
+        event("import", "Checking pads and importing traces, vias and regions into the KiCad copy")
         imported = _worker(stage, selected_tools, dict(action="import", board=str(board_path), ses=str(ses_path),
                            expected=_expected(design), regions=native_regions, protected_ids=protected_ids, pad_clearances=pad_rules,
                            rules=dict(clearance=rules.clearance, trace_width=rules.trace_width,
                                       minimum_fill_width=max(rules.min_width, rules.trace_width))), cancel)
-        event("drc", "Preenchendo planos e executando o DRC nativo")
+        event("drc", "Filling planes and running native DRC")
         drc_path = stage / "drc.json"
         code, stdout, stderr = _run([selected_tools["cli"], "pcb", "drc", "--refill-zones", "--save-board", "--format", "json",
                                     "--severity-all", "--exit-code-violations", "--output", drc_path, board_path], selected_tools["timeout"], cancel)
         (stage / "kicad-drc.log").write_text(stdout + stderr, encoding="utf-8")
         if code not in (0, 5) or not drc_path.is_file():
-            raise ValueError(f"Falha no DRC do KiCad (código {code}): " + (stderr or stdout)[-1000:])
+            raise ValueError(f"KiCad DRC failed (code {code}): " + (stderr or stdout)[-1000:])
         drc = json.loads(drc_path.read_text(encoding="utf-8"))
         if not isinstance(drc.get("violations"), list) or not isinstance(drc.get("unconnected_items"), list):
-            raise ValueError("Formato de relatório DRC não reconhecido; resultado não publicado")
+            raise ValueError("Unrecognized DRC report format. Result withheld")
         verified = _worker(stage, selected_tools, dict(action="verify", board=str(board_path), snapshot=imported["snapshot"], policies=policies,
                            proof_expected=_expected(design) if prove_connectivity else None), cancel)
         errors = [item for item in drc["violations"] if item.get("severity") == "error"]
@@ -471,25 +471,25 @@ def export_native(design, result, source_pcb, destination_dir, settings, want, r
                       source_dsn_parity=parity,
                       project_default_changes=changes, dfm=dfm,
                       pad_rule_changes=imported["pad_rule_changes"], final_fill_checks=fill_checks,
-                      dfm_scope="Classificação parcial do SES antes dos planos; a cópia final tem DRC nativo separado.",
+                      dfm_scope="Partial SES assessment before plane fill. The final copy has its own native DRC.",
                       layer_policies=settings.layer_policies,
                       effective_layer_policies=policies,
                       mask_color=settings.solder_mask_color, mask_color_applied_to_stackup=False,
-                      pending=["Classificação DFM parcial; confirmar os arquivos finais e o processo de fabricação.",
-                               "Confirmar a cor da máscara no stackup e no pedido de fabricação."],
+                      pending=["Partial DFM assessment. Verify the final files and manufacturing process.",
+                               "Confirm the solder mask color in the stackup and fabrication order."],
                       drc_source="https://docs.kicad.org/10.0/en/cli/cli.html#pcb-drc")
         if prove_connectivity:
             report["native_connectivity"] = verified["native_connectivity"]
         _cancelled(cancel)
         if _source_revision(source, design.board.native_fill_status) != source_hashes:
-            raise ValueError("O projeto original mudou durante a exportação; repita com a revisão atual")
+            raise ValueError("The original project changed during export. Retry with the current revision")
         write_json(stage / "native-report.json", report)
         _cancelled(cancel)
         os.rename(stage, destination)
-        event("complete", "Cópia KiCad validada" if complete else "Cópia KiCad salva para revisão das pendências")
+        event("complete", "KiCad copy validated" if complete else "KiCad copy saved for review of open issues")
         return report
     finally:
         if stage.exists():
             if not stage.resolve().is_relative_to(destination.parent) or not stage.name.startswith(".weaveengine-native-"):
-                raise ValueError("Destino temporário inesperado; limpeza interrompida")
+                raise ValueError("Unexpected temporary destination. Cleanup stopped")
             shutil.rmtree(stage)

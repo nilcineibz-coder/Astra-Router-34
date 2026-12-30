@@ -111,16 +111,16 @@ def test_unknown_stack_is_rejected_without_assuming_through_via(tmp_path):
     path = tmp_path / "unknown.ses"
     write_ses(design, result, str(path))
     path.write_text(path.read_text().replace('(via "via" ', '(via "missing" '))
-    with pytest.raises(ValueError, match="ausente"):
+    with pytest.raises(ValueError, match="missing via padstack"):
         session_connectivity(design, result, str(path))
 
 
 def test_connectivity_error_blocks_measured_acceptance_and_is_reported():
     measured = Measured(.2, .3)
     assert measured.ok
-    measured.connectivity_errors.append("O SES perdeu uma conexão após arredondamento.")
+    measured.connectivity_errors.append("The SES file lost a connection after rounding.")
     assert not measured.ok
-    assert "O SES perdeu uma conexão após arredondamento." in measured.additional_problems
+    assert "The SES file lost a connection after rounding." in measured.additional_problems
 
 
 @pytest.mark.parametrize("profile", ["original", "jlcpcb"])
@@ -140,12 +140,12 @@ def test_export_rejects_quantized_open_and_preserves_existing_session(tmp_path, 
     assert not measured.ok and measured.connectivity_errors
     if profile == "jlcpcb":
         assert dfm["grade"] == "bad" and not dfm["accepted_checked_items"]
-        assert any("conectividade" in p for p in dfm["problems"])
+        assert any("connectivity" in p for p in dfm["problems"])
     else:
         assert dfm is None
     destination = tmp_path / "existing.ses"
     destination.write_bytes(b"previous validated session")
-    with pytest.raises(ValueError, match="preservado"):
+    with pytest.raises(ValueError, match="preserved"):
         export_checked(design, result, str(destination), settings, (.2, .3))
     assert destination.read_bytes() == b"previous validated session"
     assert not list(tmp_path.glob(".weaveengine-dfm-*"))

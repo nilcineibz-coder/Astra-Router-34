@@ -14,15 +14,15 @@ from weaveengine.live_feed30 import ROOT, channels, location, picture, watching,
 
 _LOCAL = "local"  # outside the MCP channel namespace, never a directory name
 
-_PHASE = {"base":"Placa aberta","proposal":"Proposta • não salva","ready":"Aguardando revalidação",
-          "running":"Busca em andamento","stopping":"Parada solicitada","saved":"Cópia salva",
-          "discarded":"Proposta descartada","failed":"Busca sem proposta"}
-_BUSY = {"start36":"Analisando a cópia · finalize a revisão no OpenCode…","open":"Abrindo outra placa…","propose":"Simulando edição…","finish":"Revalidando resultado…",
-         "route_one":"Traçando e validando a ligação…","space":"Medindo espaço livre…","diagnose":"Examinando bloqueios…",
-         "start":"Preparando busca…","save":"Salvando em cópia…"}
-_QUERY = dict(review36="Revisão estética",picture36="Imagem da placa",nets="Redes",pads="Pads",components="Componentes",traces="Trilhas",vias="Vias",
-              space="Espaço livre",diagnose="Bloqueios",configure="Parâmetros da sessão",
-              pending="Pendências",rules="Regras",obstacles="Obstáculos",json="JSON exportado")
+_PHASE = {"base":"Board open","proposal":"Proposal • unsaved","ready":"Awaiting revalidation",
+          "running":"Search in progress","stopping":"Stop requested","saved":"Copy saved",
+          "discarded":"Proposal discarded","failed":"Search found no proposal"}
+_BUSY = {"start36":"Reviewing the copy · finish the review in OpenCode…","open":"Opening another board…","propose":"Simulating the edit…","finish":"Revalidating the result…",
+         "route_one":"Routing and validating the connection…","space":"Measuring free space…","diagnose":"Examining blockages…",
+         "start":"Preparing the search…","save":"Saving a copy…"}
+_QUERY = dict(review36="Layout review",picture36="Board image",nets="Nets",pads="Pads",components="Components",traces="Traces",vias="Vias",
+              space="Free space",diagnose="Blockages",configure="Session settings",
+              pending="Open connections",rules="Rules",obstacles="Obstacles",json="JSON exported")
 _STYLE = """
 QWidget#monitor, QWidget#monitor QStackedWidget, QWidget#monitor QFrame#emptyBoard {background:#111e2d;}
 QWidget#monitor QLabel {background:transparent;color:#e9f0f8;font:10pt 'Segoe UI';}
@@ -111,23 +111,23 @@ class LiveTab(QWidget):
         head = QHBoxLayout(strip)
         head.setContentsMargins(17,10,15,10)
         head.setSpacing(12)
-        head.addWidget(label("ASTRA    /    IA AO VIVO","key"))
+        head.addWidget(label("ASTRA    /    LIVE AI","key"))
         self.sessions = QComboBox()
         self.sessions.setMinimumWidth(170)
         self.sessions.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.sessions.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.sessions.setPlaceholderText("Escolha uma placa")
-        self.sessions.setToolTip("Alterne entre a placa local e as sessões de IA desta instalação.")
+        self.sessions.setPlaceholderText("Choose a board")
+        self.sessions.setToolTip("Switch between the local board and AI sessions on this installation.")
         self.sessions.currentIndexChanged.connect(self.choose)
         head.addWidget(self.sessions,1)
-        self.state = label("Sem sessão","title")
+        self.state = label("No session","title")
         head.addWidget(self.state)
-        self.before = QPushButton("Ver base")
+        self.before = QPushButton("Show baseline")
         self.before.setCheckable(True)
         self.before.setEnabled(False)
         self.before.toggled.connect(self._compare)
         head.addWidget(self.before)
-        fit = QPushButton("Enquadrar")
+        fit = QPushButton("Fit board")
         fit.clicked.connect(lambda: self.canvas.fit() if self.canvas.board is not None else None)
         head.addWidget(fit)
         root.addWidget(strip)
@@ -140,11 +140,10 @@ class LiveTab(QWidget):
         self.blank.setAttribute(Qt.WA_StyledBackground, True)
         v = QVBoxLayout(self.blank)
         v.setAlignment(Qt.AlignCenter)
-        self.placeholder = label("Abra uma placa no Astra","big",True)
+        self.placeholder = label("Open a board in Astra","big",True)
         self.placeholder.setAlignment(Qt.AlignCenter)
         v.addWidget(self.placeholder)
-        self.help_text = label("Use Abrir placa na aba Placa e progresso. Para acompanhar a IA, "
-                               "conecte o cliente e abra uma placa pelo MCP.","small",True)
+        self.help_text = label("Click Open board in the Board and progress tab. To follow the AI, connect the client and open a board via MCP.","small",True)
         self.help_text.setAlignment(Qt.AlignCenter)
         self.help_text.setMaximumWidth(430)
         v.addWidget(self.help_text)
@@ -163,7 +162,7 @@ class LiveTab(QWidget):
         col = QVBoxLayout(side)
         col.setContentsMargins(17,16,17,18)
         col.setSpacing(8)
-        self.title = label("LIGAÇÕES VALIDADAS","key")
+        self.title = label("VALIDATED CONNECTIONS","key")
         col.addWidget(self.title)
         self.score = label("—","big")
         col.addWidget(self.score)
@@ -176,43 +175,43 @@ class LiveTab(QWidget):
             w.setObjectName("border")
             col.addWidget(w)
         line()
-        col.addWidget(label("ATIVIDADE","key"))
-        self.activity = label("Aguardando o cliente MCP","",True)
+        col.addWidget(label("ACTIVITY","key"))
+        self.activity = label("Waiting for the MCP client","",True)
         col.addWidget(self.activity)
         self.progress = label("","small",True)
         col.addWidget(self.progress)
         self.stamp = label("","small",True)
         col.addWidget(self.stamp)
         line()
-        col.addWidget(label("CAMADAS","key"))
+        col.addWidget(label("LAYERS","key"))
         self.layers = QGridLayout()
         self.layers.setSpacing(8)
         col.addLayout(self.layers)
         line()
-        self.pending = QCheckBox("Mostrar pendências")
-        self.changes = QCheckBox("Destacar alterações")
+        self.pending = QCheckBox("Show open connections")
+        self.changes = QCheckBox("Highlight changes")
         self.changes.setChecked(True)
-        self.names = QCheckBox("Nomes dos componentes")
+        self.names = QCheckBox("Component names")
         self.names.setChecked(True)
         self.names.toggled.connect(self.canvas.set_names_visible)
         for box in (self.pending, self.changes, self.names):
             col.addWidget(box)
         self.pending.toggled.connect(self._draw)
         self.changes.toggled.connect(self._draw)
-        col.addWidget(label("Amarelo indica o novo traçado. Rosa tracejado indica o anterior.","small",True))
-        self.locate = QPushButton("Localizar alteração")
+        col.addWidget(label("Yellow shows the new routing. Dashed pink lines show the previous routing.","small",True))
+        self.locate = QPushButton("Locate change")
         self.locate.setEnabled(False)
         self.locate.clicked.connect(self.focus_change)
         col.addWidget(self.locate)
         line()
-        self.pick = label("Clique em uma trilha ou pad para inspecionar.","small",True)
+        self.pick = label("Click a trace or pad to inspect it.","small",True)
         self.pick.setTextInteractionFlags(Qt.TextSelectableByMouse)
         col.addWidget(self.pick)
         col.addStretch(1)
-        col.addWidget(label("Somente leitura. A IA trabalha em uma cópia da placa.","small",True))
+        col.addWidget(label("Read-only. The AI works on a copy of the board.","small",True))
         scroll.setWidget(side)
         mid.addWidget(scroll)
-        self.status = label("  Roda para ampliar   ·   Botão direito para deslocar   ·   Confira o preenchimento e o DRC final no EasyEDA.","small")
+        self.status = label("  Scroll to zoom   ·   Right-drag to pan   ·   Check the copper fill and run the final DRC in EasyEDA.","small")
         self.status.setObjectName("statusLine")
         self.setStyleSheet(_STYLE + "QWidget#monitor QLabel#statusLine { background:#112136; color:#b3c8dc; }")
         self.status.setMinimumHeight(27)
@@ -221,7 +220,7 @@ class LiveTab(QWidget):
 
     def _selection(self, info):
         if not info:
-            self.pick.setText("Clique em uma trilha ou pad para inspecionar.")
+            self.pick.setText("Click a trace or pad to inspect it.")
             return
         parts = [str(info[k])[:55] for k in ("part","name","net","layer","length","width") if info.get(k) is not None]
         self.pick.setText("  ·  ".join(parts)[:170])
@@ -260,7 +259,7 @@ class LiveTab(QWidget):
             w.deleteLater()
         for i, name in enumerate(names):
             w = QCheckBox(name[:16].replace("&", "&&"))
-            w.setToolTip("Camada " + str(i + 1) + " · " + str(name).replace("<","‹"))
+            w.setToolTip("Layer " + str(i + 1) + " · " + str(name).replace("<","‹"))
             w.setChecked(self.canvas.visible.get(i, True))
             color = LAYER_COLORS[i % len(LAYER_COLORS)]
             w.setStyleSheet(f"QCheckBox {{color:{color};font-weight:600;}}")
@@ -268,7 +267,7 @@ class LiveTab(QWidget):
             self.layers.addWidget(w,i//2,i%2)
 
     def _compare(self, on):
-        self.before.setText("Ver atual" if on else "Ver base")
+        self.before.setText("Show current" if on else "Show baseline")
         self.refresh(force=True)
 
     def set_local(self, checkpoint, label=""):
@@ -316,21 +315,21 @@ class LiveTab(QWidget):
         self._connected = sid not in (None, _LOCAL)
         self.before.blockSignals(True)
         self.before.setChecked(False)
-        self.before.setText("Ver base")
+        self.before.setText("Show baseline")
         self.before.blockSignals(False)
         self.before.setEnabled(False)
         self.locate.setEnabled(False)
         self._layer_boxes([])
         self.stack.setCurrentWidget(self.blank)
-        self.placeholder.setText("Carregando placa…" if sid else "Abra uma placa no Astra")
+        self.placeholder.setText("Loading board…" if sid else "Open a board in Astra")
         self.help_text.setVisible(not sid)
         self._watch_at = 0
         self.score.setText("—")
-        self.title.setText("LIGAÇÕES VALIDADAS")
+        self.title.setText("VALIDATED CONNECTIONS")
         for w in (self.totals,self.detail,self.progress,self.stamp,self.pick):
             w.clear()
-        self.activity.setText("Lendo a placa…" if sid else "Aguardando o cliente MCP")
-        self.state.setText("Carregando…" if sid else "Sem sessão")
+        self.activity.setText("Reading the board…" if sid else "Waiting for the MCP client")
+        self.state.setText("Loading…" if sid else "No session")
 
     def _scan(self):
         try:
@@ -357,21 +356,21 @@ class LiveTab(QWidget):
             self._select_source(self.sid)
         if self.sid not in rows and self._connected:
             self._connected = False
-            self.state.setText("Sessão encerrada")
+            self.state.setText("Session ended")
             self.before.setEnabled(False)
-            self.activity.setText("Última imagem recebida. A sessão já foi encerrada.")
+            self.activity.setText("Showing the last image received before the session ended.")
             self.progress.clear()
             if self._frame is None:
                 self._select_source(_LOCAL if self._local else None)
         options = {}
         if self._local is not None:
-            options[_LOCAL] = f"Placa local   ·   {self._local_label or 'Astra'}"
+            options[_LOCAL] = f"Local board   ·   {self._local_label or 'Astra'}"
         for key in sorted(rows, key=lambda x:-rows[x]["updated"]):
             item = rows[key]
             name = PureWindowsPath(item["board"]).name
             options[key] = f"MCP   ·   {item['client']}   /   {name}   ·   {key[:6]}"
         if self.sid not in rows and self._last:
-            options[self.sid] = "Última imagem   ·   " + PureWindowsPath(self._last["board"]).name
+            options[self.sid] = "Last image   ·   " + PureWindowsPath(self._last["board"]).name
         existing = {self.sessions.itemData(i):self.sessions.itemText(i) for i in range(self.sessions.count())}
         if options != existing or self.sessions.currentData() != self.sid:
             self.sessions.blockSignals(True)
@@ -380,7 +379,7 @@ class LiveTab(QWidget):
                 self.sessions.addItem(text, key)
             self.sessions.setCurrentIndex(self.sessions.findData(self.sid) if self.sid else -1)
             self.sessions.blockSignals(False)
-        self.sessions.setPlaceholderText("Escolha uma sessão" if rows else "Aguardando uma placa…")
+        self.sessions.setPlaceholderText("Choose a session" if rows else "Waiting for a board…")
 
     def _pair_for(self, row):
         if self.before.isChecked() and self._can_compare(row):
@@ -421,18 +420,18 @@ class LiveTab(QWidget):
             f, self._future = self._future, None
             base, frame, metrics = f.result()
             self._display(base, frame)
-            self.state.setText("Placa local")
+            self.state.setText("Local board")
             self.progress.setText(self._local_label)
             if metrics and metrics["total"]:
                 v,t = metrics["valid"], metrics["total"]
                 self.score.setText(f"{v} / {t}    {pct(v,t)}")
-                self.totals.setText(f"{t-v} pendentes  ·  {metrics['vias']} vias")
-                self.detail.setText("DRC interno aprovado")
-                self.activity.setText("Último checkpoint validado no Astra.")
+                self.totals.setText(f"{t - v} open  ·  {metrics['vias']} vias")
+                self.detail.setText("Internal DRC passed")
+                self.activity.setText("Last checkpoint validated in Astra.")
             else:
-                self.title.setText("PLACA DE ENTRADA")
-                self.activity.setText("Desenho original. Ainda sem resultado validado.")
-            self.stamp.setText("Use Conectar ao OpenCode para acompanhar a IA.")
+                self.title.setText("INPUT BOARD")
+                self.activity.setText("Original layout. No validated result yet.")
+            self.stamp.setText("Click Connect to OpenCode to follow the AI.")
 
     def _describe(self, row):
         comparing = self.before.isChecked() and self._can_compare(row)
@@ -440,7 +439,7 @@ class LiveTab(QWidget):
         if not self._can_compare(row):
             self.before.blockSignals(True)
             self.before.setChecked(False)
-            self.before.setText("Ver base")
+            self.before.setText("Show baseline")
             self.before.blockSignals(False)
         phase = row["phase"]
         preview = row["preview"]
@@ -448,55 +447,55 @@ class LiveTab(QWidget):
         m = row["initial"] if comparing else row["metrics"]
         v,t = m["valid"],m["total"]
         valid = prog.get("valid",0)
-        score = "LIGAÇÕES NA BASE" if comparing else "LIGAÇÕES VALIDADAS"
+        score = "BASELINE CONNECTIONS" if comparing else "VALIDATED CONNECTIONS"
         if not comparing and phase in ("running","stopping") and prog.get("total") == t and valid > v:
             v = valid
-            score = "CHECKPOINT DA BUSCA"
+            score = "SEARCH CHECKPOINT"
         if not comparing and phase in ("proposal","ready"):
-            score = "LIGAÇÕES NA PROPOSTA" if phase == "proposal" else "RESULTADO DA BUSCA"
+            score = "PROPOSED CONNECTIONS" if phase == "proposal" else "SEARCH RESULT"
         self.title.setText(score)
         self.score.setText(f"{v} / {t}    {pct(v,t)}")
-        self.totals.setText(f"{t-v} pendentes  ·  {m['vias']} vias" + (" na base" if phase in ("running","stopping") else ""))
+        self.totals.setText(f"{t - v} open  ·  {m['vias']} vias" + (" in baseline" if phase in ("running","stopping") else ""))
         delta = v - row["initial"]["valid"]
-        drc = ("DRC interno aprovado" if m["drc"] else "Verifique o DRC interno")
+        drc = ("Internal DRC passed" if m["drc"] else "Check the internal DRC")
         if phase in ("running","stopping"):
-            drc = "Desenho provisório" if preview and not comparing else "Exibindo a base"
-        self.detail.setText((f"{delta:+} ligações   ·   " if delta else "") + drc)
-        self.state.setText(_BUSY.get(row["busy"]) or _PHASE.get(phase, "Sessão MCP"))
-        self.stamp.setText("Atualização   " + datetime.fromtimestamp(row["updated"]).strftime("%H:%M:%S"))
+            drc = "Preview" if preview and not comparing else "Showing baseline"
+        self.detail.setText((f'{delta:+} connections   ·   ' if delta else "") + drc)
+        self.state.setText(_BUSY.get(row["busy"]) or _PHASE.get(phase, "MCP session"))
+        self.stamp.setText("Updated   " + datetime.fromtimestamp(row["updated"]).strftime("%H:%M:%S"))
         recent = _QUERY.get(row["note"])
-        act = {"base":"Cobre da placa aberta pela IA.", "saved":"Nova cópia salva. A origem foi preservada.",
-               "ready":"Busca concluída. A IA ainda precisa revalidar o resultado.",
-               "proposal":"Proposta em análise. A edição ainda não foi salva.",
-               "discarded":"A IA descartou a proposta. O desenho da base foi restaurado.",
-               "running":"Roteamento automático", "stopping":"Aguardando uma parada segura.",
-               "failed":"Busca encerrada sem proposta. Exibindo a base."}.get(phase,"")
+        act = {"base":"Copper on the board opened by the AI.", "saved":"New copy saved. The original is unchanged.",
+               "ready":"Search complete. The AI still needs to revalidate the result.",
+               "proposal":"Proposal under review. Changes have not been saved yet.",
+               "discarded":"The AI discarded the proposal and restored the baseline layout.",
+               "running":"Autorouting", "stopping":"Waiting for a safe stop.",
+               "failed":"Search ended without a proposal. Showing the baseline."}.get(phase,"")
         if row["busy"]:
-            act = _BUSY.get(row["busy"],"Verificando…")
+            act = _BUSY.get(row["busy"],"Checking…")
         elif row["error"]:
-            act = "Operação recusada. O desenho anterior foi preservado."
+            act = "Operation declined. The previous layout is unchanged."
         if comparing:
-            act = "Comparação • exibindo a base original."
+            act = "Comparison • showing the original baseline."
         self.activity.setText(act)
         notes = []
         if recent:
-            notes.append("Última consulta · " + recent)
+            notes.append("Last query · " + recent)
         if row["changes"]:
             c = row["changes"]
             traces, vias = c["wires"],c["vias"]
             if not traces and not vias:
-                notes.append("Sem deslocamento de cobre")
+                notes.append("No copper moved")
             else:
-                notes.append("Alterações   ·   " + "   ·   ".join(
+                notes.append("Changes   ·   " + "   ·   ".join(
                     f"{n} {unit}" + ("s" if n > 1 else "")
-                    for n,unit in ((traces,"trilha"),(vias,"via")) if n))
+                    for n,unit in ((traces,"trace"),(vias,"via")) if n))
         if prog.get("round") is not None:
-            notes.append(f"Negociação   ·   rodada {prog['round']}")
+            notes.append(f"Negotiation   ·   round {prog['round']}")
         if preview and not comparing:
             if preview.get("variant",-1) >= 0:
-                notes.append(f"Variante {preview['variant']+1}")
-            notes.append(f"Prévia topológica   {preview['routed']}/{preview['total']}")
-            notes.append(f"Portões acima da capacidade   {preview['overflow']}")
+                notes.append(f"Variant {preview['variant'] + 1}")
+            notes.append(f"Topological preview   {preview['routed']}/{preview['total']}")
+            notes.append(f"Gates over capacity   {preview['overflow']}")
         self.progress.setText("\n".join(notes))
         self._last = row
 
@@ -505,8 +504,8 @@ class LiveTab(QWidget):
             self._refresh(force)
         except Exception:
             # A missed frame or closed session must never close the main editor.
-            self.state.setText("Atualização indisponível")
-            self.activity.setText("Não foi possível ler a prévia. Tentando novamente…")
+            self.state.setText("Update unavailable")
+            self.activity.setText("Could not read the preview. Retrying…")
             self._pair = (None,None)
 
     def _refresh(self, force):
@@ -524,9 +523,9 @@ class LiveTab(QWidget):
                 # Local copies are immutable. Retry on the next source change.
                 self._local_failed = True
                 self.stack.setCurrentWidget(self.blank)
-                self.placeholder.setText("Não foi possível desenhar a placa local")
-                self.state.setText("Prévia indisponível")
-                self.activity.setText("Reabra a placa ou escolha uma sessão MCP.")
+                self.placeholder.setText("Could not draw the local board")
+                self.state.setText("Preview unavailable")
+                self.activity.setText("Reopen the board or choose an MCP session.")
             return
         if self.sid not in self.rows:
             return

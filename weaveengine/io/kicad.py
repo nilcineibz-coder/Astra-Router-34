@@ -170,7 +170,7 @@ def _filled_geometry(points):
     if points and points[-1] == points[0]:
         points.pop()
     if len(points) < 3 or not all(math.isfinite(v) for point in points for v in point):
-        raise ValueError("contorno sem pontos finitos suficientes")
+        raise ValueError("too few finite points in outline")
     polygon = Polygon(points)
     if polygon.is_valid and polygon.area > 0:
         return polygon
@@ -183,15 +183,15 @@ def _filled_geometry(points):
             edges[end, start] -= paired
             bridges += paired
     if not bridges:
-        raise ValueError("contorno cruza a si mesmo sem ponte de recorte reconhecida")
+        raise ValueError("outline self-intersects without a recognized cutout bridge")
     following = {}
     for (start, end), count in edges.items():
         if count:
             if count != 1 or start in following:
-                raise ValueError("contorno com ramificação ambígua")
+                raise ValueError("ambiguous branch in outline")
             following[start] = end
     if set(following) != set(following.values()):
-        raise ValueError("contorno aberto após separar recortes")
+        raise ValueError("open outline after separating cutouts")
     rings = []
     while following:
         first = next(iter(following))
@@ -200,25 +200,25 @@ def _filled_geometry(points):
             ring.append(here)
             here = following.pop(here)
         if here != first or len(ring) < 3:
-            raise ValueError("recorte não forma anel fechado")
+            raise ValueError("cutout does not form a closed ring")
         shape = Polygon(ring)
         if not shape.is_valid or shape.area <= 0:
-            raise ValueError("anel de preenchimento inválido")
+            raise ValueError("invalid fill ring")
         rings.append(shape)
     if not rings:
-        raise ValueError("preenchimento vazio")
+        raise ValueError("empty fill")
     tree = shapely.STRtree(rings)
     for i, shape in enumerate(rings):
         for j in tree.query(shape, predicate="intersects"):
             if j > i and not (shape.contains(rings[j]) or rings[j].contains(shape)):
-                raise ValueError("anéis de preenchimento cruzados ou sobrepostos")
+                raise ValueError("crossing or overlapping fill rings")
     # Binary symmetric_difference is stable; Shapely's *_all variant is
     # deprecated because it can produce incorrect results for several rings.
     result = rings[0]
     for ring in rings[1:]:
         result = result.symmetric_difference(ring)
     if result.is_empty or not result.is_valid or result.geom_type not in ("Polygon", "MultiPolygon"):
-        raise ValueError("geometria de preenchimento não poligonal")
+        raise ValueError("non-polygonal fill")
     return result
 
 
@@ -228,11 +228,11 @@ def _filled_zone(item, out: KicadBoard):
     status["zones"] += 1
     status["status"] = "requires_refill"
     tag = _child(item, "uuid") or _child(item, "tstamp") or ["zone", str(status["zones"])]
-    prefix = f"Zona {tag[1]}: "
+    prefix = f"Zone {tag[1]}: "
     polygons = _children(item, "filled_polygon")
     status["fill_polygons"] += len(polygons)
     if _child(item, "fill_segments") is not None:
-        status["issues"].append(prefix + "preenchimento legado por segmentos exige recálculo no KiCad")
+        status["issues"].append(prefix + "legacy segment fill requires a refill in KiCad")
     fill = _child(item, "fill")
     if not polygons or fill is None or "yes" not in fill:
         status["unfilled_zones"] += 1
@@ -242,14 +242,14 @@ def _filled_zone(item, out: KicadBoard):
     # KiCad's own v10 parser uses this version boundary for legacy stroked
     # fills. Require a native refill instead of guessing their extra outline.
     if status["format_version"] < 20250210 and thickness != ["filled_areas_thickness", "no"]:
-        status["issues"].append(prefix + "preenchimento legado com espessura de contorno exige recálculo")
+        status["issues"].append(prefix + "legacy fill with outline thickness requires a refill")
         status["skipped_polygons"] += len(polygons)
         return
     named = _child(item, "net_name")
     net = _child(item, "net")
     name = named[1] if named and len(named) > 1 else out.net_names.get(net[1], net[1]) if net and len(net) > 1 else ""
     if not name or (not named and name.isdigit() and name not in out.net_names.values()):
-        status["issues"].append(prefix + "rede ausente ou código de rede não resolvido")
+        status["issues"].append(prefix + "missing net or unresolved net code")
         status["skipped_polygons"] += len(polygons)
         return
     declared = set(_layers(item))
@@ -257,13 +257,13 @@ def _filled_zone(item, out: KicadBoard):
         try:
             layer = _child(polygon, "layer")
             if layer is None or len(layer) != 2 or layer[1] not in out.layer_names:
-                raise ValueError("camada explícita ausente ou desconhecida")
+                raise ValueError("missing or unknown layer")
             layer = layer[1]
             if layer not in declared and "*.Cu" not in declared and not (layer in ("F.Cu", "B.Cu") and "F&B.Cu" in declared):
-                raise ValueError("preenchimento fora das camadas declaradas pela zona")
+                raise ValueError("fill outside the allowed zone layers")
             pts = _child(polygon, "pts")
             if pts is None or any(not isinstance(xy, list) or len(xy) != 3 or xy[0] != "xy" for xy in pts[1:]):
-                raise ValueError("pontos ou arcos de preenchimento não suportados")
+                raise ValueError("unsupported fill points or arcs")
             shape = _filled_geometry([(float(xy[1]), -float(xy[2])) for xy in pts[1:]])
             parts = list(shape.geoms) if shape.geom_type == "MultiPolygon" else [shape]
             out.fills.extend((name, layer, part) for part in parts)
@@ -365,7 +365,7 @@ def _footprint(item, out: KicadBoard) -> None:
             continue
         if x[0] == "zone" and _child(x, "keepout") is None and _child(x, "placement") is None:
             out.fill_status["status"] = "requires_refill"
-            out.fill_status["issues"].append(f"Zona interna do footprint {ref}: preenchimento local não importado")
+            out.fill_status["issues"].append(f"Local fill skipped for zone inside footprint {ref}")
             out.fill_status["skipped_polygons"] += len(_children(x, "filled_polygon"))
         if x[0] in ("fp_text", "fp_text_box") or (x[0] == "property" and _child(x, "layer")):
             _text(x, place, out, x[0], angle, ref)
@@ -635,12 +635,12 @@ def apply(design, kicad: KicadBoard) -> str:
     for name, canonical, shape in kicad.fills:
         net, layer = design.net_ids.get(name), on(canonical)
         if net is None or layer is None:
-            board.native_fill_status["issues"].append(f"Preenchimento não associado ao DSN: rede {name}, camada {canonical}")
+            board.native_fill_status["issues"].append(f"Fill not associated with DSN for net {name}, layer {canonical}")
             continue
         board.native_fills.append((net, layer, shape))
     board.native_fill_status["mapped_islands"] = len(board.native_fills)
     if kicad.fill_status.get("status") == "requires_refill":
-        said.append(f"{len(board.native_fills)} ilhas de cobre nativo em cache; recálculo e DRC no KiCad pendentes")
+        said.append(f"{len(board.native_fills)} cached native copper islands. Refill and DRC pending in KiCad.")
     rules.min_width = max(r.get("min_track_width", 0.0), NARROWEST)
     rules.electrical_min_width = r.get("min_track_width", 0.0)
     rules.electrical_clearance = max(rules.electrical_clearance, r.get("min_clearance", 0.0))

@@ -22,11 +22,11 @@ def _scope(checkpoint, net, layer, box, wire):
     if box is not None and (not isinstance(box, (list, tuple)) or len(box) != 4 or
                             any(type(x) not in (int, float) or not -1e12 < x < 1e12 for x in box)
                             or box[0] >= box[2] or box[1] >= box[3]):
-        raise ValueError("Informe a região em mm [xmin, ymin, xmax, ymax].")
+        raise ValueError("Enter the area in mm [xmin, ymin, xmax, ymax].")
     view = _View(checkpoint, net=net, layer=layer, box=box)
     view.current_nets = {name.strip().casefold() for name in checkpoint[2].relaxamento_correntes}
     if wire is not None and (type(wire) is not int or wire not in view.result.polylines):
-        raise ValueError("A trilha não pertence a esta revisão.")
+        raise ValueError("The trace does not belong to this revision.")
     return view
 
 
@@ -86,26 +86,26 @@ def _inspect(view, wire):
             continue
         blocked = ""
         if w in view.locked:
-            blocked = "Trilha fixa ou bloqueada"
+            blocked = "Fixed or locked trace"
         elif net in view.board.plane_nets or view.names.get(net, "").strip().casefold() in view.current_nets:
-            blocked = "Rede de plano ou com corrente especificada"
+            blocked = "Plane net or net with a current requirement"
         elif result.teardrops.get(w):
-            blocked = "Gotas de cobre protegidas"
+            blocked = "Protected teardrops"
         elif net < 0 or not view.board.can_route(net, layer):
-            blocked = "Rede ou camada protegida"
+            blocked = "Protected net or layer"
         elif len(points) <= 2:
-            blocked = "Segmento reto entre terminais"
+            blocked = "Straight segment between terminals"
         elif len(points) > 2048:
-            blocked = "Trilha extensa demais para a revisão interativa"
+            blocked = "Trace too long for interactive review"
         elif _meander(points):
-            blocked = "Possível meandro de ajuste de comprimento"
+            blocked = "Possible length-tuning meander"
         reasons = []
         if m["acute"]:
-            reasons.append(f"Ângulos agudos {m['acute']}")
+            reasons.append(f"Acute angles {m['acute']}")
         if m["bends"]:
-            reasons.append(f"Curvas {m['bends']}")
+            reasons.append(f"Bends {m['bends']}")
         if m["off_axis"]:
-            reasons.append(f"Trechos fora dos eixos {m['off_axis']}")
+            reasons.append(f"Off-axis segments {m['off_axis']}")
         x, y, u, v = bounds
         issues.append(dict(wire=w, **view.net_fields(net), layer=layer, layer_name=view.layers[layer],
                            center=[(x+u)/2, (y+v)/2], bounds=bounds, width_mm=width,
@@ -118,16 +118,16 @@ def _inspect(view, wire):
 def review(checkpoint, *, net=None, layer=None, box=None, limit=20):
     """Rank trace irregularities, not electrical failures. All IDs are revision-local."""
     if type(limit) is not int or not 1 <= limit <= 100:
-        raise ValueError("Use de 1 a 100 resultados na revisão estética.")
+        raise ValueError("Choose 1 to 100 results for the layout review.")
     view = _scope(checkpoint, net, layer, box, None)
     issues, metrics = _inspect(view, None)
     return _json(dict(units="mm", scope=dict(net=view.net, layer=layer, box=box),
                       metrics=_total(metrics.values()), total=len(issues),
                       editable=sum(item["editable"] for item in issues),
                       issues=issues[:limit], truncated=len(issues) > limit,
-                      note="Trilhas inteiras na região. Desvios acima de 2° em relação a 0°, "
-                           "45° ou 90° são indicações estéticas, não erros de DRC. "
-                           "Fixe previamente meandros e trilhas com requisitos especiais."))
+                      note="Whole traces in the selected area. Deviations greater than 2° from 0°, "
+                           "45° or 90° are layout suggestions only and do not indicate DRC errors. "
+                           "Lock meanders and traces with special requirements first."))
 
 
 def _improves(old, new):
@@ -183,19 +183,19 @@ def optimize(checkpoint, *, wire=None, net=None, layer=None, box=None, seconds=1
              cancelled=None, progress=None):
     """Return only a fully checked private proposal. Final validation runs to completion."""
     if type(limit) is not int or not 1 <= limit <= 20 or type(seconds) is not int or not 1 <= seconds <= 60:
-        raise ValueError("Use de 1 a 20 trilhas e de 1 a 60 segundos.")
+        raise ValueError("Choose 1 to 20 traces and 1 to 60 seconds.")
     view = _scope(checkpoint, net, layer, box, wire)
     result = view.result
     if (not view.board.native_easyeda or checkpoint[2].ignore_keepouts
             or checkpoint[2].native_plane_validation or result.native_proof
             or result.stats.get("native_validation_required") or result.violations
             or not result.stats.get("final_accepted", True) or not result.stats.get("final_drc_ok", True)):
-        raise ValueError("É preciso um checkpoint EasyEDA validado com todas as restrições ativas.")
+        raise ValueError("A validated EasyEDA checkpoint with all restrictions enabled is required.")
     start = monotonic()
     deadline = start + seconds
     issues, metrics = _inspect(view, wire)
     if wire is not None and wire not in metrics:
-        raise ValueError("A trilha deve estar inteira na região, rede e camada selecionadas.")
+        raise ValueError("The entire trace must be in the selected area, net and layer.")
     before = _total(metrics.values())
     valid, total = connection_counts(view.groups)
     report = dict(scope=dict(wire=wire, net=view.net, layer=layer, box=box),
@@ -218,9 +218,9 @@ def optimize(checkpoint, *, wire=None, net=None, layer=None, box=None, seconds=1
 
     changed = []
     if stopped():
-        return finish("stopped", "Revisão interrompida antes de alterar a geometria.")
+        return finish("stopped", "Review stopped before any geometry changes.")
     if not issues or not issues[0]["editable"]:
-        return finish("unchanged", issues[0]["protected_reason"] if issues else "Sem ajuste local indicado.")
+        return finish("unchanged", issues[0]["protected_reason"] if issues else "No local adjustment suggested.")
     notify("index")
     editor = ManualEditor(*checkpoint)
     budget = _MAX_GRID_CELLS
@@ -249,13 +249,13 @@ def optimize(checkpoint, *, wire=None, net=None, layer=None, box=None, seconds=1
                 blocked[preview.reason[:240]] += 1
         except GEOSException:
             # A failed spatial check cannot be treated as permission to edit.
-            return finish("rejected", "Falha na verificação geométrica. Lote descartado.")
+            return finish("rejected", "Geometry check failed. Batch discarded.")
     if stopped():
-        return finish("stopped", "Revisão interrompida. Ajustes não validados descartados.")
+        return finish("stopped", "Review stopped. Unvalidated adjustments discarded.")
     if not changed:
         if monotonic() >= deadline:
-            return finish("timeout", "Tempo da tentativa esgotado antes de obter uma melhoria.")
-        return finish("unchanged", "Sem melhoria que preserve os contatos e as folgas.")
+            return finish("timeout", "Time expired before an improvement was found.")
+        return finish("unchanged", "No improvement preserved all contacts and clearances.")
     notify("audit")
     tick = monotonic()
     try:
@@ -269,15 +269,15 @@ def optimize(checkpoint, *, wire=None, net=None, layer=None, box=None, seconds=1
     if (_signature(final.stats["checkpoint_pad_groups"]) != _signature(view.groups)
             or final.violations or not final.stats.get("final_drc_ok")
             or tuple(final.vias) != tuple(result.vias)):
-        return finish("rejected", "A proposta alterou a conectividade, as vias ou a validação.")
+        return finish("rejected", "The proposal changed connectivity, vias or validation.")
     if (final.polylines.keys() != result.polylines.keys() or final.wire_net != result.wire_net
             or final.wire_layer != result.wire_layer or final.teardrops != result.teardrops
             or any(path != final.polylines[w] for w, path in result.polylines.items() if w not in changed)):
-        return finish("rejected", "A proposta alterou cobre fora dos trechos avaliados.")
+        return finish("rejected", "The proposal changed copper outside the reviewed sections.")
     for w in changed:
         m = _metrics(final.polylines[w], view.board.rules.pitch)
         if not _improves(metrics[w], m):
-            return finish("rejected", "O ganho não foi confirmado após a validação.")
+            return finish("rejected", "Validation did not confirm the gain.")
         metrics[w] = m
     report.update(after=_total(metrics.values()), changed=changed, drc_ok=True)
-    return finish("improved", "Melhoria local verificada com os mesmos grupos de pads.", checked)
+    return finish("improved", "Verified local improvement with the same pad groups.", checked)

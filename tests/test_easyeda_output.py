@@ -83,7 +83,7 @@ def test_reroute_from_positioned_copy_preserves_imported_objects(tmp_path):
     def counts(design):
         return connection_counts(copper_connectivity(SimpleNamespace(board=design.board,vias=[],polylines={})))
     assert counts(original)==(1,2)
-    with pytest.raises(ValueError,match="Cobre preservado"):
+    with pytest.raises(ValueError,match="Preserved copper"):
         save_placement(source,tmp_path/"blocked.eprj2",{"e0":(1,0)})
     assert not (tmp_path/"blocked.eprj2").exists()
     working = save_placement(source,tmp_path/"moved.eprj2",{"e2":(0,1)})

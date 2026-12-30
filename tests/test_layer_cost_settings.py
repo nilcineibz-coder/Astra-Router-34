@@ -81,5 +81,5 @@ def test_old_checkpoints_use_the_defaults_but_reject_different_costs(tmp_path):
         del resume["resume_settings"][field]
     verify_resume(dsn, settings, resume)
     for change in ({"via_cost_factor": 0.5}, {"max_vias": 0}, {"layer_cost": {"Top": 1.5}}):
-        with pytest.raises(ValueError, match="configurações"):
+        with pytest.raises(ValueError, match="settings"):
             verify_resume(dsn, Settings(**change), resume)

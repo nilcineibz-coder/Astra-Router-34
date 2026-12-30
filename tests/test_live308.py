@@ -79,7 +79,7 @@ def test_follow_mcp_highlight_keep_last_and_return_local(tab, case, tmp_path, mo
                and item.pen().color().name() == "#fff2a1" for item in tab.canvas.live_items)
     frame = tab._frame
     ws.close()
-    wait(tab, lambda: tab.state.text() == "Sessão encerrada")
+    wait(tab, lambda: tab.state.text() == "Session ended")
     assert tab.stack.currentWidget() == tab.canvas and tab._frame is frame
     tab.sessions.setCurrentIndex(tab.sessions.findData("local"))
     wait(tab, lambda: tab._frame is not None)

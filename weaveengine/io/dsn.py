@@ -141,7 +141,7 @@ def read_dsn(path: str, layers: list[str] | None = None, *, easyeda_planos="rede
         if str(path).lower().endswith(NATIVE_SUFFIXES):
             revision, boards = read_project(path)
             if len(boards) != 1:
-                raise ValueError("Selecione uma placa do projeto EasyEDA.")
+                raise ValueError("Select a board from the EasyEDA project.")
             return read_project(path, routing_board=boards[0].uid, expected_revision=revision,
                                 easyeda_planos=easyeda_planos)
         return _read_dsn(path, layers)
@@ -332,7 +332,7 @@ def _read_dsn(path: str, layers: list[str] | None = None) -> Design:
         pins = _child(net, "pins")
         for pin in (pins[1:] if pins else []):
             if pin in pin_net and pin_net[pin] != net_id:
-                raise ValueError(f"DSN: pad {pin} pertence a duas redes diferentes")
+                raise ValueError(f"DSN: pad {pin} belongs to two different nets")
             pin_net[pin] = net_id
     board.net_names = design.net_names
     for cls, w, c in classes:
@@ -440,8 +440,8 @@ def _read_dsn(path: str, layers: list[str] | None = None) -> Design:
         _child(w, "polyline_path") is not None or not any(
             isinstance(x, list) and x and x[0] in ("path", "polygon", "rect", "circle") for x in w[1:]))]
     if unread:
-        raise ValueError(f"{len(unread)} trilhas fixas têm geometria não suportada pelo leitor DSN. "
-                         "Reexporte essas trilhas como segmentos antes de rotear; o cobre fixo não será ignorado.")
+        raise ValueError(f"The DSN reader cannot process the geometry of {len(unread)} fixed traces. "
+                         "Re-export these traces as segments before routing. Fixed copper cannot be ignored.")
     for wire in _children(wiring, "wire"):
         net = _child(wire, "net")
         net_id = design.net_ids.get(net[1], -1) if net else -1
@@ -449,9 +449,9 @@ def _read_dsn(path: str, layers: list[str] | None = None) -> Design:
             if isinstance(desc, list) and desc[0] in ("path", "polygon", "rect", "circle"):
                 got = _shape(desc, scale)
                 if not got or got[0].is_empty or not got[0].is_valid:
-                    raise ValueError("Trilha fixa com geometria vazia ou inválida no DSN")
+                    raise ValueError("Fixed trace with empty or invalid geometry in the DSN")
                 if got[1] not in all_layers and got[1] not in ("signal", "pcb"):
-                    raise ValueError(f"Trilha fixa em camada desconhecida: {got[1]}")
+                    raise ValueError(f"Fixed trace on an unknown layer: {got[1]}")
                 on = layer_set([got[1]], unrouted_too=True)
                 if on is None or on:
                     board.obstacles.append(Obstacle(got[0], net_id, on, copper=net_id < 0))
@@ -462,9 +462,9 @@ def _read_dsn(path: str, layers: list[str] | None = None) -> Design:
         descriptors = padstacks.get(via[1], [])
         shapes = [_shape(d, scale) for d in descriptors]
         if not shapes or any(not got or got[0].is_empty or not got[0].is_valid for got in shapes):
-            raise ValueError(f"Via fixa sem geometria de cobre suportada no padstack {via[1]}")
+            raise ValueError(f"Fixed via has no supported copper geometry in padstack {via[1]}")
         if any(got[1] not in all_layers and got[1] not in ("signal", "pcb") for got in shapes):
-            raise ValueError(f"Via fixa com camada desconhecida no padstack {via[1]}")
+            raise ValueError(f"Fixed via references an unknown layer in padstack {via[1]}")
         parts, on = [g[0] for g in shapes], layer_set([g[1] for g in shapes], unrouted_too=True)
         if parts and (on is None or on):
             shape = affinity.translate(unary_union(parts), float(via[2]) * scale, float(via[3]) * scale)

@@ -12,7 +12,7 @@ from shapely.ops import substring
 from weaveengine.fabrication import Limits, limits
 
 
-LEVEL_NAMES = ("Bom", "25%", "50%", "75%", "Razoável")
+LEVEL_NAMES = ("Good", "25%", "50%", "75%", "Fair")
 ZONE_MARGIN = .25  # mm beyond affected copper or a congested gate
 THERMAL_RISE = 10.0  # °C, still air, with no cooling credit for planes
 MIN_CHART_WIDTH_MIL = 5.0

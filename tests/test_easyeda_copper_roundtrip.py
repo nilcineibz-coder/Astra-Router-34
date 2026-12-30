@@ -113,7 +113,7 @@ def test_rejects_changed_copper_before_publication(tmp_path, monkeypatch, tag, f
         return records, count
 
     monkeypatch.setattr(output, "_edit_records", corrupt)
-    with pytest.raises(ValueError, match="[Cc]obre"):
+    with pytest.raises(ValueError, match="[Cc]opper"):
         output.save_routing(source, target, checkpoint(source))
     assert not target.exists()
     assert Path(source).read_bytes() == original
@@ -128,6 +128,6 @@ def test_rejects_ses_stack_unrepresentable_as_normal_via(tmp_path, shapes):
     saved = checkpoint(source)
     saved[0].via_shapes = shapes
     target = tmp_path / "out.eprj2"
-    with pytest.raises(ValueError, match="via passante uniforme"):
+    with pytest.raises(ValueError, match="uniform through via"):
         output.save_routing(source, target, saved)
     assert not target.exists()
